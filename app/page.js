@@ -1,11 +1,9 @@
 "use client";
 import { useState, useEffect } from "react";
+import { supabase } from "./lib/supabase";
 
 const SUBJECTS = ["Maths", "Science", "Social Science", "English", "Gujarati", "Hindi", "Physics", "Chemistry", "Biology", "Accountancy", "Economics"];
 const LANGS = ["Gujarati", "Hindi", "English"];
-const FREE_PER_DAY = 5;
-
-function todayKey() { return "abhyas-" + new Date().toISOString().slice(0, 10); }
 
 function resizeImage(file) {
   return new Promise((resolve, reject) => {
@@ -26,6 +24,10 @@ function resizeImage(file) {
 }
 
 export default function Home() {
+  const [session, setSession] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
   const [cls, setCls] = useState("10");
   const [subject, setSubject] = useState("Maths");
   const [lang, setLang] = useState("Gujarati");
@@ -34,9 +36,25 @@ export default function Home() {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [used, setUsed] = useState(0);
+  const [left, setLeft] = useState(null);
 
-  useEffect(() => { try { setUsed(Number(localStorage.getItem(todayKey())) || 0); } catch {} }, []);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  async function emailLogin() {
+    setError("");
+    if (!email.includes("@")) return setError("Enter your email address.");
+    const { error: e } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } });
+    if (e) setError(e.message); else setSent(true);
+  }
+  async function googleLogin() {
+    setError("");
+    const { error: e } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+    if (e) setError(e.message);
+  }
 
   async function pickImage(e) {
     const f = e.target.files && e.target.files[0];
@@ -49,23 +67,44 @@ export default function Home() {
   async function ask() {
     setError(""); setAnswer("");
     if (!q.trim() && !image) return setError("Type your question or add a photo first.");
-    if (used >= FREE_PER_DAY) return setError("You've used today's " + FREE_PER_DAY + " free doubts. Come back tomorrow or upgrade.");
     setLoading(true);
     try {
-      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cls, subject, lang, q, image }) });
+      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ cls, subject, lang, q, image }) });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Something went wrong. Try again.");
-      setAnswer(d.answer);
-      const n = used + 1; setUsed(n);
-      try { localStorage.setItem(todayKey(), String(n)); } catch {}
+      if (!r.ok) { if (r.status === 429) setLeft(0); throw new Error(d.error || "Something went wrong. Try again."); }
+      setAnswer(d.answer); setLeft(d.left);
     } catch (e) { setError(e.message); }
     setLoading(false);
   }
 
+  if (!ready) return <main><p className="sub">Loading…</p></main>;
+
+  if (!session) {
+    return (
+      <main>
+        <h1><span>GyaanDost</span></h1>
+        <p className="sub">Sign in to solve your school doubts. 5 free doubts every day.</p>
+        {sent ? (
+          <p>We sent a login link to <b>{email}</b>. Open it on this device to continue. Check Spam if you don't see it.</p>
+        ) : (
+          <>
+            <button onClick={googleLogin}>Continue with Google</button>
+            <p className="sub">or use your email</p>
+            <div className="row">
+              <input aria-label="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" style={{ font: "inherit", padding: "2px 10px", border: "1.5px solid var(--ink)", borderRadius: 6, background: "var(--card)", color: "inherit", minWidth: 240 }} />
+              <button onClick={emailLogin}>Send login link</button>
+            </div>
+          </>
+        )}
+        {error && <p className="err" role="alert">{error}</p>}
+      </main>
+    );
+  }
+
   return (
     <main>
-      <h1><span>Abhyas</span></h1>
-      <p className="sub">Ask a school doubt. Get it solved step by step.</p>
+      <h1><span>GyaanDost</span></h1>
+      <p className="sub">{session.user.email} · <a href="#" onClick={e => { e.preventDefault(); supabase.auth.signOut(); }}>Sign out</a></p>
       <div className="row">
         <select aria-label="Class" value={cls} onChange={e => setCls(e.target.value)}>{[8,9,10,11,12].map(c => <option key={c} value={c}>Class {c}</option>)}</select>
         <select aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)}>{SUBJECTS.map(s => <option key={s}>{s}</option>)}</select>
@@ -86,7 +125,7 @@ export default function Home() {
       </div>
       <div className="row" style={{ alignItems: "center" }}>
         <button onClick={ask} disabled={loading}>{loading ? "Solving…" : "Solve my doubt"}</button>
-        <span className="left">{Math.max(0, FREE_PER_DAY - used)} free doubts left today</span>
+        {left !== null && <span className="left">{left} doubts left today</span>}
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       {answer && <div className="answer" aria-live="polite">{answer}</div>}
