@@ -1,58 +1,35 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 
-const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-const FREE_LIMIT = 5;
-const PRO_LIMIT = 300;
-const TEXT_MODEL = process.env.TEXT_MODEL || "openai/gpt-oss-120b";
-const VISION_MODEL = process.env.VISION_MODEL || "qwen/qwen3.8-27b";
+// Basic per-IP limit. In-memory, so it resets on cold starts: replace with a database
+// (and user login) before you charge money.
+const hits = new Map();
+const MAX_PER_DAY_PER_IP = 30;
 
 export async function POST(req) {
-  const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
-  const { data: u } = await admin.auth.getUser(token);
-  const user = u && u.user;
-  if (!user) return NextResponse.json({ error: "Your login expired. Please sign in again." }, { status: 401 });
+  const ip = (req.headers.get("x-forwarded-for") || "unknown").split(",")[0];
+  const day = new Date().toISOString().slice(0, 10);
+  const key = ip + day;
+  const n = (hits.get(key) || 0) + 1;
+  hits.set(key, n);
+  if (n > MAX_PER_DAY_PER_IP) return NextResponse.json({ error: "Daily limit reached." }, { status: 429 });
 
-  const { cls, subject, lang, q, image } = await req.json();
-  const text = (q || "").trim();
-  if (!text && !image) return NextResponse.json({ error: "Question is empty." }, { status: 400 });
-  if (text.length > 1500) return NextResponse.json({ error: "Question is too long." }, { status: 400 });
-  if (image && (!image.startsWith("data:image/") || image.length > 3000000)) return NextResponse.json({ error: "Photo is too large. Try a smaller photo." }, { status: 400 });
+  const { cls, subject, lang, q } = await req.json();
+  if (!q || q.length > 1500) return NextResponse.json({ error: "Question is empty or too long." }, { status: 400 });
   if (!process.env.GROQ_API_KEY) return NextResponse.json({ error: "Server is missing GROQ_API_KEY." }, { status: 500 });
 
-  const { data: p } = await admin.from("profiles").select("plan, plan_until").eq("id", user.id).maybeSingle();
-  const pro = p && p.plan === "pro" && p.plan_until && new Date(p.plan_until) > new Date();
-  const limit = pro ? PRO_LIMIT : FREE_LIMIT;
-
-  const { data: used, error: uerr } = await admin.rpc("use_question", { p_user: user.id, p_limit: limit });
-  if (uerr) return NextResponse.json({ error: "Could not check your daily limit. Try again." }, { status: 500 });
-  if (used === -1) return NextResponse.json({ error: pro ? "Daily limit reached. Come back tomorrow." : "You've used today's " + FREE_LIMIT + " free doubts. Come back tomorrow or upgrade." }, { status: 429 });
-
-  const system = `You are GyaanDost, a patient tutor for Class ${cls} students following the Gujarat board (GSEB/NCERT) syllabus. Subject: ${subject}.
-Reply ONLY in ${lang}. Write Gujarati in Gujarati script and Hindi in Devanagari script, even if the question is in English. Explain step by step in simple words suited to Class ${cls}. Use plain text only: no markdown, no ** or ### symbols, and no LaTeX such as \\( \\) or \\[ \\]. Write maths like 2x + 6 = 14, one step per line, numbered 1, 2, 3. For maths and science show every calculation step and the final answer clearly. End with one short exam-writing tip. If a photo is given, first write the question you read from it, then solve it. If the photo is unclear, say so and ask for a clearer photo. If you are not sure of something, say so instead of guessing. Do not help with cheating on live exams.`;
-
-  const userContent = image
-    ? [{ type: "text", text: text || "Solve the question in this photo." }, { type: "image_url", image_url: { url: image } }]
-    : text;
-
-  async function fail(msg) {
-    await admin.rpc("refund_question", { p_user: user.id });
-    return NextResponse.json({ error: msg }, { status: 502 });
-  }
+  const system = `You are Abhyas, a patient tutor for Class ${cls} students following the Gujarat board (GSEB/NCERT) syllabus. Subject: ${subject}.
+Reply in ${lang}. Explain step by step in simple words suited to Class ${cls}. For maths and science, show every calculation step and the final answer clearly. Give a short tip on how to write this answer in an exam. If you are not sure of something, say so instead of guessing. Do not help with cheating on live exams.`;
 
   try {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model: image ? VISION_MODEL : TEXT_MODEL, temperature: 0.3, max_tokens: image ? 900 : 2500, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] }),
+      body: JSON.stringify({ model: "llama-3.3-70b-versatile", temperature: 0.3, max_tokens: 900, messages: [{ role: "system", content: system }, { role: "user", content: q }] }),
     });
     const d = await r.json();
-    if (!r.ok) return fail("AI error: " + (d.error?.message || r.status));
-    const answer = (d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-    if (!answer) return fail("No answer received. Please try again.");
-    return NextResponse.json({ answer, left: Math.max(0, limit - used) });
+    if (!r.ok) return NextResponse.json({ error: "AI service is busy. Try again in a minute." }, { status: 502 });
+    return NextResponse.json({ answer: d.choices?.[0]?.message?.content || "No answer received." });
   } catch {
-    return fail("Could not reach the AI service.");
+    return NextResponse.json({ error: "Could not reach the AI service." }, { status: 502 });
   }
 }
