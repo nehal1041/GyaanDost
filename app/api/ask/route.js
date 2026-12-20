@@ -25,7 +25,7 @@ Reply in ${lang}. Explain step by step in simple words suited to Class ${cls}. F
       body: JSON.stringify({ model: "llama-3.3-70b-versatile", temperature: 0.3, max_tokens: 900, messages: [{ role: "system", content: system }, { role: "user", content: q }] }),
     });
     const d = await r.json();
-    if (!r.ok) return NextResponse.json({ error: "AI service is busy. Try again in a minute." }, { status: 502 });
+    if (!r.ok) return NextResponse.json({ error: "AI error: " + (d.error?.message || r.status) }, { status: 502 });
     return NextResponse.json({ answer: d.choices?.[0]?.message?.content || "No answer received." });
   } catch {
     return NextResponse.json({ error: "Could not reach the AI service." }, { status: 502 });
