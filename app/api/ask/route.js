@@ -34,7 +34,7 @@ Reply ONLY in ${lang}. Write Gujarati in Gujarati script and Hindi in Devanagari
       body: JSON.stringify({
         model: image ? VISION_MODEL : TEXT_MODEL,
         temperature: 0.3,
-        max_tokens: 2500,
+        max_tokens: image ? 900 : 2500,
         messages: [{ role: "system", content: system }, { role: "user", content: userContent }],
       }),
     });
