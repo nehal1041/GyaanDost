@@ -1,7 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { supabase } from "../lib/supabase";
-
+import { supabase } from "./lib/supabase";
 const SUBJECTS = ["Maths", "Science", "Social Science", "English", "Gujarati", "Hindi", "Physics", "Chemistry", "Biology", "Accountancy", "Economics"];
 const LANGS = ["Gujarati", "Hindi", "English"];
 
