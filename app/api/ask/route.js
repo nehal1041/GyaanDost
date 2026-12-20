@@ -22,7 +22,7 @@ Reply in ${lang}. Explain step by step in simple words suited to Class ${cls}. F
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model: "llama-3.3-70b-versatile", temperature: 0.3, max_tokens: 900, messages: [{ role: "system", content: system }, { role: "user", content: q }] }),
+      body: JSON.stringify({ model: "openai/gpt-oss-120b", temperature: 0.3, max_tokens: 2500, messages: [{ role: "system", content: system }, { role: "user", content: q }] }),
     });
     const d = await r.json();
     if (!r.ok) return NextResponse.json({ error: "AI error: " + (d.error?.message || r.status) }, { status: 502 });
