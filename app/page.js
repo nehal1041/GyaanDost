@@ -180,8 +180,7 @@ export default function Home() {
     } catch (e) { setError(e.message); setPaying(false); }
   }
 
-  const footer = <p className="footer"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
-
+    const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
   if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
   if (!session) {
