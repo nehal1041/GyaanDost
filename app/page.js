@@ -2,19 +2,12 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./lib/supabase";
 import logo from "./logo.png";
-import BoardPicker, { useBoard } from "./BoardPicker";
-import { getBoard, rupees } from "./lib/boards";
+import { useAccount, ProfileForm, SetupCard, isComplete, readSaved, writeSaved, LOCK_NOTE, profileText } from "./Account";
+import { priceFor, planKey, planLabel, shortLabel, subjectsFor, SUBJECT_COLORS, rupees } from "./lib/boards";
 
 // Turn this to true after the payment setup is finished.
 const PAYMENTS_ON = true;
 
-const CLASSES = [8, 9, 10, 11, 12];
-const SUBJECTS = [
-  ["Maths", "var(--rose)"], ["Science", "var(--teal)"], ["Social Science", "var(--saffron)"],
-  ["English", "var(--blue)"], ["Gujarati", "var(--violet)"], ["Hindi", "var(--orange)"],
-  ["Physics", "var(--blue)"], ["Chemistry", "var(--teal)"], ["Biology", "var(--saffron)"],
-  ["Accountancy", "var(--violet)"], ["Economics", "var(--orange)"],
-];
 const LANGS = [["Gujarati", "ગુજરાતી"], ["Hindi", "हिन्दी"], ["English", "English"]];
 const FREE = 5;
 const SYMBOLS = ["²","³","×","÷","√","π","½","^","(",")","=","≤","≥","°","→"];
@@ -84,7 +77,7 @@ export default function Home() {
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
-  const [cls, setCls] = useState(10);
+  const [sel, setSel] = useState({ board: "", cls: "", stream: "" });
   const [subject, setSubject] = useState("Maths");
   const [lang, setLang] = useState("Gujarati");
   const [q, setQ] = useState("");
@@ -95,12 +88,15 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [paying, setPaying] = useState(false);
   const [left, setLeft] = useState(null);
-  const [board, setBoard] = useBoard();
-  const [proBoard, setProBoard] = useState(null);
-  const [pro, setPro] = useState(false);
-  const [until, setUntil] = useState(null);
   const outRef = useRef(null);
   const taRef = useRef(null);
+  const { acc, reload } = useAccount(session);
+
+  const subjects = acc && acc.setup ? subjectsFor(acc.cls, acc.stream) : [];
+  const key = acc && acc.setup ? planKey(acc.board, acc.cls, acc.stream) : "";
+  const pro = !!(acc && acc.pro);
+  const proKey = acc ? acc.proKey : null;
+  const until = acc ? acc.until : null;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
@@ -108,14 +104,9 @@ export default function Home() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  async function loadMe(token) {
-    try {
-      const r = await fetch("/api/me?board=" + board, { headers: { Authorization: "Bearer " + token } });
-      const d = await r.json();
-      if (r.ok) { setLeft(d.left); setPro(d.pro); setProBoard(d.proBoard); setUntil(d.until); }
-    } catch {}
-  }
-  useEffect(() => { if (session) loadMe(session.access_token); }, [session, board]);
+  useEffect(() => { const s = readSaved(); if (s) setSel(s); }, []);
+  useEffect(() => { if (acc && acc.setup) setLeft(acc.left); }, [acc]);
+  useEffect(() => { if (subjects.length && !subjects.includes(subject)) setSubject(subjects[0]); }, [acc]);
 
   useEffect(() => {
     if ((loading || answer) && outRef.current && window.innerWidth < 920) {
@@ -125,12 +116,16 @@ export default function Home() {
 
   async function emailLogin() {
     setError("");
+    if (!isComplete(sel)) return setError("Choose your board and class first.");
     if (!email.includes("@")) return setError("Enter your email address.");
+    writeSaved(sel);
     const { error: e } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } });
     if (e) setError(e.message); else setSent(true);
   }
   async function googleLogin() {
     setError("");
+    if (!isComplete(sel)) return setError("Choose your board and class first.");
+    writeSaved(sel);
     const { error: e } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
     if (e) setError(e.message);
   }
@@ -158,7 +153,7 @@ export default function Home() {
     if (!q.trim() && !image) return setError("Type your question or add a photo first.");
     setLoading(true);
     try {
-      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ cls: String(cls), subject, lang, q, image, board }) });
+      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ subject, lang, q, image }) });
       const d = await r.json();
       if (!r.ok) { if (r.status === 429) setLeft(0); throw new Error(d.error || "Something went wrong. Try again."); }
       setAnswer(d.answer); setLeft(d.left);
@@ -171,20 +166,20 @@ export default function Home() {
     try {
       const ok = await loadRazorpay();
       if (!ok) throw new Error("Could not load the payment window. Check your internet and try again.");
-      const r = await fetch("/api/pay/create", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ board }) });
+      const r = await fetch("/api/pay/create", { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Could not start the payment.");
       const rzp = new window.Razorpay({
         key: d.keyId, amount: d.amount, currency: "INR", order_id: d.orderId,
-        name: "GyaanDost", description: "Pro pass for " + getBoard(board).label + ": 30 days, 300 doubts a day",
+        name: "GyaanDost", description: "Pro pass for " + planLabel(key) + ": 30 days, 300 doubts a day",
         prefill: { email: d.email }, theme: { color: "#20278f" },
         handler: async (resp) => {
           try {
             const v = await fetch("/api/pay/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(resp) });
             const vd = await v.json();
             if (!v.ok) throw new Error(vd.error || "Payment check failed.");
-            setNotice("Payment received. Your Pro pass for " + getBoard(board).label + " is active.");
-            await loadMe(session.access_token);
+            setNotice("Payment received. Your Pro pass is active.");
+            await reload();
           } catch (e) {
             setError(e.message + " If money was deducted, contact us with this payment ID: " + resp.razorpay_payment_id);
           }
@@ -197,11 +192,11 @@ export default function Home() {
   }
 
   const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
-  const price = rupees(getBoard(board).price);
 
   if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
   if (!session) {
+    const complete = isComplete(sel);
     return (
       <div className="shell">
         <div className="topbar">
@@ -221,8 +216,13 @@ export default function Home() {
             </div>
           </section>
           <section className="panel">
-            <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "1.5rem", margin: "0 0 12px" }}>Sign in to start</h2>
-            {sent ? (
+            <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "1.5rem", margin: "0 0 12px" }}>1. Tell us your class</h2>
+            <ProfileForm value={sel} onChange={setSel} />
+            <p className="lockhint">{LOCK_NOTE}</p>
+            <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "1.5rem", margin: "20px 0 12px" }}>2. Sign in</h2>
+            {!complete ? (
+              <p className="sub">Choose your board{sel.cls && Number(sel.cls) >= 11 ? ", class and stream" : " and class"} above to continue.</p>
+            ) : sent ? (
               <p>We sent a login link to <b>{email}</b>. Open it on this device to continue. Check Spam if you do not see it.</p>
             ) : (
               <>
@@ -246,38 +246,50 @@ export default function Home() {
   const first = raw.split(/[ ._]/)[0];
   const name = first.charAt(0).toUpperCase() + first.slice(1);
 
+  const topbar = (
+    <div className="topbar">
+      <span className="brand"><Mascot /><span className="wordmark">Gyaan<i>Dost</i></span></span>
+      <div className="who">
+        {acc && acc.setup && <a className="linkbtn" href="/study">Study</a>}
+        {proKey && <span className="badge">Pro · {shortLabel(proKey)}</span>}
+        <span className="avatar" aria-hidden="true">{name.charAt(0)}</span>
+        <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      </div>
+    </div>
+  );
+
+  if (!acc) return <div className="shell">{topbar}<p className="sub" style={{ paddingTop: 16 }}>Loading…</p></div>;
+
+  if (!acc.setup) {
+    return (
+      <div className="shell">
+        {topbar}
+        <SetupCard session={session} onDone={reload} />
+        {footer}
+      </div>
+    );
+  }
+
+  const price = rupees(priceFor(acc.board, acc.cls, acc.stream));
+
   return (
     <div className="shell">
-      <div className="topbar">
-        <span className="brand"><Mascot /><span className="wordmark">Gyaan<i>Dost</i></span></span>
-        <div className="who">
-          <a className="linkbtn" href="/study">Study</a>
-          {proBoard && <span className="badge">Pro · {proBoard === "INTL" ? "Intl" : proBoard}</span>}
-          <span className="avatar" aria-hidden="true">{name.charAt(0)}</span>
-          <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button>
-        </div>
-      </div>
+      {topbar}
 
       <section className="hero bandhani">
         <div className="say">
           <h1>નમસ્તે, {name}! What are you stuck on?</h1>
-          <p>Pick your class and subject, then ask.</p>
+          <p>Pick your subject, then ask.</p>
+          <span className="pill">{profileText(acc)}</span>
         </div>
       </section>
 
       <div className="grid">
         <section className="panel">
-          <BoardPicker board={board} setBoard={setBoard} />
-          <div className="group">
-            <span className="label" id="cl">Class</span>
-            <div className="chips" role="group" aria-labelledby="cl">
-              {CLASSES.map(c => <button key={c} className="chip round" aria-pressed={cls === c} onClick={() => setCls(c)} style={{ "--c": "var(--saffron)" }}>{c}</button>)}
-            </div>
-          </div>
           <div className="group">
             <span className="label" id="sb">Subject</span>
             <div className="chips" role="group" aria-labelledby="sb">
-              {SUBJECTS.map(([s, c]) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": c }}>{s}</button>)}
+              {subjects.map((s, i) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": SUBJECT_COLORS[i % SUBJECT_COLORS.length] }}>{s}</button>)}
             </div>
           </div>
           <div className="group">
@@ -325,7 +337,7 @@ export default function Home() {
 
           {PAYMENTS_ON && (
             <div className="upgrade">
-              <span><b>Need more doubts?</b><br />Pro for {getBoard(board).label}: 300 a day for 30 days.{proBoard && proBoard !== board && <><br /><small>Your current Pro pass is for {getBoard(proBoard).label}. A pass for {getBoard(board).label} replaces it.</small></>}</span>
+              <span><b>Need more doubts?</b><br />Pro for {planLabel(key)}: 300 a day for 30 days.{proKey && proKey !== key && <><br /><small>Your current Pro pass is for {planLabel(proKey)}. A pass for {planLabel(key)} replaces it.</small></>}</span>
               <button className="btn flat" onClick={upgrade} disabled={paying}>{paying ? "Opening…" : pro ? "Add 30 days: ₹" + price : "Get Pro: ₹" + price}</button>
             </div>
           )}
@@ -344,10 +356,11 @@ export default function Home() {
               <Mascot size={56} />
               <h2>Your answer will show up here</h2>
               <ol>
-                <li><span className="num">1</span>Choose your class and subject</li>
+                <li><span className="num">1</span>Choose your subject</li>
                 <li><span className="num">2</span>Type the question or add a photo</li>
                 <li><span className="num">3</span>Press Solve my doubt</li>
               </ol>
+              <p className="lockhint">Wrong class or board? <a href="/contact">Contact us</a> and we will change it.</p>
             </div>
           )}
         </div>
