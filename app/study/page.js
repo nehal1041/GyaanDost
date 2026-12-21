@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import logo from "../logo.png";
+import { Mic } from "../Extras";
 import { useAccount, SetupCard, profileText } from "../Account";
 import { subjectsFor, SUBJECT_COLORS } from "../lib/boards";
 
@@ -179,7 +180,8 @@ export default function Study() {
             {tool !== "exam" && <p className="sub" style={{ margin: "4px 0 0", fontSize: ".9rem" }}>{text.length} / 4000 letters</p>}
           </div>
           <div className="actions">
-            <button className="btn primary" onClick={make} disabled={loading}>{loading ? "Making it…" : T.btn}</button>
+            <Mic lang={lang} onText={t => setText(v => ((v ? v + " " : "") + t).slice(0, tool === "exam" ? 300 : 4000))} />
+            <button className="btn primary" onClick={make}
           </div>
           <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>Each one uses 1 of your daily doubts.{left !== null && " " + left + " left today."}</p>
           {error && <p className="note err" role="alert">{error}</p>}
