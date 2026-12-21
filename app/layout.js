@@ -1,5 +1,15 @@
 import "./globals.css";
-export const metadata = { title: "GyaanDost – Class 8-12 doubt solver", description: "Ask any school doubt in Gujarati, Hindi or English and get step-by-step help." };
+
+export const metadata = {
+  title: "GyaanDost - Class 8-12 doubt solver",
+  description: "Ask any school doubt in Gujarati, Hindi or English and get step-by-step help.",
+};
+export const viewport = { width: "device-width", initialScale: 1, themeColor: "#e11d74" };
+
 export default function RootLayout({ children }) {
-  return (<html lang="en"><body>{children}</body></html>);
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
 }
