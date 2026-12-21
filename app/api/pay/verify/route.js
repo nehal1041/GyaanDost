@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
-import { getBoard } from "../../../lib/boards";
+import { normKey } from "../../../lib/boards";
 
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const DAY = 24 * 60 * 60 * 1000;
@@ -34,7 +34,7 @@ export async function POST(req) {
   }
   if (order.status !== "paid") return NextResponse.json({ error: "Payment is not complete yet." }, { status: 400 });
   if (!order.notes || order.notes.user_id !== user.id) return NextResponse.json({ error: "This payment belongs to another account." }, { status: 403 });
-  const board = getBoard(order.notes.board);
+  const key = normKey(order.notes.key || order.notes.board);
 
   const { error: perr } = await admin.from("payments").insert({ payment_id: paymentId, order_id: orderId, user_id: user.id, amount: order.amount });
   if (perr) {
@@ -47,10 +47,10 @@ export async function POST(req) {
   const now = Date.now();
   const stillActive = p && p.plan === "pro" && p.plan_until && new Date(p.plan_until).getTime() > now;
   // Extend only if the current pass is for the same board. Otherwise start a new 30 days.
-  const base = stillActive && (p.plan_board || "GSEB") === board.id ? new Date(p.plan_until).getTime() : now;
+  const base = stillActive && normKey(p.plan_board || "GSEB") === key ? new Date(p.plan_until).getTime() : now;
   const planUntil = new Date(base + 30 * DAY).toISOString();
 
-  const { error: werr } = await admin.from("profiles").upsert({ id: user.id, plan: "pro", plan_until: planUntil, plan_board: board.id });
+  const { error: werr } = await admin.from("profiles").upsert({ id: user.id, plan: "pro", plan_until: planUntil, plan_board: key });
   if (werr) return NextResponse.json({ error: "Payment saved but the pass could not be set: " + werr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, until: planUntil, board: board.id });
+  return NextResponse.json({ ok: true, until: planUntil, key });
 }
