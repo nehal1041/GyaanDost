@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { FREE_LIMIT, getBoard } from "../../lib/boards";
+import { planFor } from "../../lib/plan";
 
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-const FREE_LIMIT = 5;
-const PRO_LIMIT = 300;
 const TEXT_MODEL = process.env.TEXT_MODEL || "openai/gpt-oss-120b";
 const VISION_MODEL = process.env.VISION_MODEL || "qwen/qwen3.8-27b";
 
@@ -30,23 +30,22 @@ export async function POST(req) {
   const user = u && u.user;
   if (!user) return NextResponse.json({ error: "Your login expired. Please sign in again." }, { status: 401 });
 
-  const { cls, subject, lang, q, image } = await req.json();
+  const { cls, subject, lang, q, image, board: boardId } = await req.json();
+  const board = getBoard(boardId);
   const text = (q || "").trim();
   if (!text && !image) return NextResponse.json({ error: "Question is empty." }, { status: 400 });
   if (text.length > 1500) return NextResponse.json({ error: "Question is too long." }, { status: 400 });
   if (image && (!image.startsWith("data:image/") || image.length > 3000000)) return NextResponse.json({ error: "Photo is too large. Try a smaller photo." }, { status: 400 });
   if (!process.env.GROQ_API_KEY) return NextResponse.json({ error: "Server is missing GROQ_API_KEY." }, { status: 500 });
 
-  const { data: p } = await admin.from("profiles").select("plan, plan_until").eq("id", user.id).maybeSingle();
-  const pro = p && p.plan === "pro" && p.plan_until && new Date(p.plan_until) > new Date();
-  const limit = pro ? PRO_LIMIT : FREE_LIMIT;
+  const { pro, limit } = await planFor(admin, user.id, board.id);
 
   const { data: used, error: uerr } = await admin.rpc("use_question", { p_user: user.id, p_limit: limit });
   if (uerr) return NextResponse.json({ error: "Limit check failed: " + uerr.message }, { status: 500 });
   if (used === -1) return NextResponse.json({ error: pro ? "Daily limit reached. Come back tomorrow." : "You've used today's " + FREE_LIMIT + " free doubts. Come back tomorrow or upgrade." }, { status: 429 });
 
   const L = LANG_RULE[lang] ? lang : "English";
-  const system = `You are GyaanDost, a patient tutor for Class ${cls} students following the Gujarat board (GSEB/NCERT) syllabus. Subject: ${subject}.
+  const system = `You are GyaanDost, a patient tutor for Class ${cls} students following the ${board.syllabus}. Subject: ${subject}.
 ANSWER LANGUAGE: ${L}. ${LANG_RULE[L]}
 Explain step by step in simple words suited to Class ${cls}. Use plain text only: no markdown, no ** or ### symbols, no tables, and no LaTeX such as \\( \\) or \\[ \\]. Write maths like 2x + 6 = 14, with powers as 4^2 or 4², one step per line, numbered 1, 2, 3. For maths and science show every calculation step. After the steps, write one line that starts with "Answer:" (or the same word in ${L}) giving the final answer. Then end with one short exam-writing tip on its own last line. If a photo is given, first write the question you read from it, then solve it. If the photo is unclear, say so and ask for a clearer photo. If you are not sure of something, say so instead of guessing. Do not help with cheating on live exams.`;
 
