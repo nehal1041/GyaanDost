@@ -7,6 +7,22 @@ const PRO_LIMIT = 300;
 const TEXT_MODEL = process.env.TEXT_MODEL || "openai/gpt-oss-120b";
 const VISION_MODEL = process.env.VISION_MODEL || "qwen/qwen3.8-27b";
 
+const LANG_RULE = {
+  Gujarati: "Write the WHOLE answer in Gujarati (ગુજરાતી) script only. Do NOT add Hindi or English translations, not even in brackets. Numbers, maths symbols and formulas stay as they are.",
+  Hindi: "Write the WHOLE answer in Hindi (Devanagari script) only. Do NOT add Gujarati or English translations, not even in brackets. Numbers, maths symbols and formulas stay as they are.",
+  English: "Write the WHOLE answer in simple English only. Do NOT add Gujarati or Hindi translations, not even in brackets.",
+};
+
+function cleanAnswer(s) {
+  return s
+    .replace(/<think>[\s\S]*?<\/think>/g, "")
+    .replace(/\*\*/g, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export async function POST(req) {
   const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
   if (!token) return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
@@ -29,12 +45,15 @@ export async function POST(req) {
   if (uerr) return NextResponse.json({ error: "Limit check failed: " + uerr.message }, { status: 500 });
   if (used === -1) return NextResponse.json({ error: pro ? "Daily limit reached. Come back tomorrow." : "You've used today's " + FREE_LIMIT + " free doubts. Come back tomorrow or upgrade." }, { status: 429 });
 
+  const L = LANG_RULE[lang] ? lang : "English";
   const system = `You are GyaanDost, a patient tutor for Class ${cls} students following the Gujarat board (GSEB/NCERT) syllabus. Subject: ${subject}.
-Reply ONLY in ${lang}. Write Gujarati in Gujarati script and Hindi in Devanagari script, even if the question is in English. Explain step by step in simple words suited to Class ${cls}. Use plain text only: no markdown, no ** or ### symbols, and no LaTeX such as \\( \\) or \\[ \\]. Write maths like 2x + 6 = 14, one step per line, numbered 1, 2, 3. For maths and science show every calculation step and the final answer clearly. End with one short exam-writing tip. If a photo is given, first write the question you read from it, then solve it. If the photo is unclear, say so and ask for a clearer photo. If you are not sure of something, say so instead of guessing. Do not help with cheating on live exams.`;
+ANSWER LANGUAGE: ${L}. ${LANG_RULE[L]}
+Explain step by step in simple words suited to Class ${cls}. Use plain text only: no markdown, no ** or ### symbols, no tables, and no LaTeX such as \\( \\) or \\[ \\]. Write maths like 2x + 6 = 14, with powers as 4^2 or 4², one step per line, numbered 1, 2, 3. For maths and science show every calculation step. After the steps, write one line that starts with "Answer:" (or the same word in ${L}) giving the final answer. Then end with one short exam-writing tip on its own last line. If a photo is given, first write the question you read from it, then solve it. If the photo is unclear, say so and ask for a clearer photo. If you are not sure of something, say so instead of guessing. Do not help with cheating on live exams.`;
 
+  const asked = text || "Solve the question in this photo.";
   const userContent = image
-    ? [{ type: "text", text: text || "Solve the question in this photo." }, { type: "image_url", image_url: { url: image } }]
-    : text;
+    ? [{ type: "text", text: asked + "\n\n(Reply only in " + L + ".)" }, { type: "image_url", image_url: { url: image } }]
+    : asked + "\n\n(Reply only in " + L + ".)";
 
   async function fail(msg) {
     await admin.rpc("refund_question", { p_user: user.id });
@@ -45,11 +64,11 @@ Reply ONLY in ${lang}. Write Gujarati in Gujarati script and Hindi in Devanagari
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model: image ? VISION_MODEL : TEXT_MODEL, temperature: 0.3, max_tokens: image ? 900 : 2500, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] }),
+      body: JSON.stringify({ model: image ? VISION_MODEL : TEXT_MODEL, temperature: 0.2, max_tokens: image ? 900 : 2500, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] }),
     });
     const d = await r.json();
     if (!r.ok) return fail("AI error: " + (d.error?.message || r.status));
-    const answer = (d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+    const answer = cleanAnswer(d.choices?.[0]?.message?.content || "");
     if (!answer) return fail("No answer received. Please try again.");
     return NextResponse.json({ answer, left: Math.max(0, limit - used) });
   } catch {
