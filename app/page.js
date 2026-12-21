@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./lib/supabase";
+import logo from "./logo.png";
 
 // Turn this to true after the payment setup is finished.
 const PAYMENTS_ON = false;
@@ -45,16 +46,7 @@ function loadRazorpay() {
 }
 
 function Mascot({ size = 44 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <path d="M15 9H49a5 5 0 0 1 5 5V40a5 5 0 0 1-5 5H31L19 56V45H15a5 5 0 0 1-5-5V14a5 5 0 0 1 5-5z" fill="#e11d74" stroke="#1b1646" strokeWidth="3" strokeLinejoin="round" />
-      <circle cx="24" cy="24" r="5.5" fill="#fff" stroke="#1b1646" strokeWidth="2.5" />
-      <circle cx="40" cy="24" r="5.5" fill="#fff" stroke="#1b1646" strokeWidth="2.5" />
-      <circle cx="25.5" cy="25" r="2.3" fill="#1b1646" />
-      <circle cx="41.5" cy="25" r="2.3" fill="#1b1646" />
-      <path d="M24 34q8 8 16 0" fill="none" stroke="#1b1646" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  );
+  return <img src={logo.src} alt="" height={size} style={{ width: "auto", display: "block" }} />;
 }
 
 function CameraIcon() {
@@ -169,7 +161,7 @@ export default function Home() {
       const rzp = new window.Razorpay({
         key: d.keyId, amount: d.amount, currency: "INR", order_id: d.orderId,
         name: "GyaanDost", description: "Pro pass: 30 days, 300 doubts a day",
-        prefill: { email: d.email }, theme: { color: "#e11d74" },
+        prefill: { email: d.email }, theme: { color: "#20278f" },
         handler: async (resp) => {
           try {
             const v = await fetch("/api/pay/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(resp) });
@@ -196,12 +188,13 @@ export default function Home() {
     return (
       <div className="shell">
         <div className="topbar">
-          <span className="brand"><Mascot /><span className="wordmark">GyaanDost</span></span>
+          <span className="brand"><Mascot /><span className="wordmark">Gyaan<i>Dost</i></span></span>
         </div>
         <div className="login">
           <section className="hero bandhani">
             <div className="say">
               <h1>Stuck on a school question? Ask your Dost.</h1>
+              <p className="tag">Har Doubt Ka Dost</p>
               <p>Step-by-step help for Class 8 to 12, in Gujarati, Hindi or English.</p>
               <ul className="perks">
                 <li>Type it, or snap a photo of the question</li>
@@ -239,7 +232,7 @@ export default function Home() {
   return (
     <div className="shell">
       <div className="topbar">
-        <span className="brand"><Mascot /><span className="wordmark">GyaanDost</span></span>
+        <span className="brand"><Mascot /><span className="wordmark">Gyaan<i>Dost</i></span></span>
         <div className="who">
           {pro && <span className="badge">Pro</span>}
           <span className="avatar" aria-hidden="true">{name.charAt(0)}</span>
