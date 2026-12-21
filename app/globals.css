@@ -180,3 +180,10 @@ main p{margin:8px 0}
 select.sel{min-height:50px;padding:0 12px;font-size:16px;font-weight:600;background:#fff;cursor:pointer}
 .pill{display:inline-block;margin:10px 0 0;padding:4px 14px;border:2.5px solid var(--ink);border-radius:999px;background:var(--saffron);font-weight:800;font-size:.95rem}
 .lockhint{font-size:.9rem;color:var(--muted);margin:8px 0 0}
+
+/* Voice + install */
+.micwrap{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn.mic{display:inline-flex;align-items:center;gap:8px}
+.btn.mic.live{background:#fde7ee;border-color:#c0173e;color:#c0173e;animation:micpulse 1.2s infinite}
+.micerr{color:#c0173e;font-weight:600}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(192,23,62,.35)}50%{box-shadow:0 0 0 8px rgba(192,23,62,0)}}
