@@ -141,3 +141,37 @@ main p{margin:8px 0}
 .symbols{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .sym{min-width:42px;min-height:42px;padding:0 10px;border:2.5px solid var(--ink);border-radius:10px;background:#fff;font-family:var(--display);font-weight:800;font-size:1.15rem;cursor:pointer}
 .sym:active{background:var(--saffron)}
+
+/* ---- Study page ---- */
+.seg.tools{display:flex;flex-wrap:wrap;border-radius:18px}
+.seg.tools button{flex:1 1 auto}
+.area{min-height:120px;padding:12px 14px;resize:vertical;font-family:inherit;font-size:16px;line-height:1.5}
+.study-list{display:grid;gap:14px}
+.qcard{border:2.5px solid var(--ink);border-radius:16px;padding:14px;background:var(--paper)}
+.qtext{margin:0 0 10px;font-weight:700;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.qtext .num{flex:none}
+.marks{margin-left:auto;font-size:.85rem;background:var(--saffron);border:2px solid var(--ink);border-radius:999px;padding:1px 10px;white-space:nowrap}
+.opts{display:grid;gap:8px}
+.opt{min-height:46px;padding:8px 14px;border:2.5px solid var(--ink);border-radius:12px;background:#fff;text-align:left;font-size:16px;font-weight:600;cursor:pointer}
+.opt:hover:not(:disabled){background:#eef0ff}
+.opt:disabled{cursor:default}
+.opt.right{background:#bff3e8;border-color:var(--teal-d)}
+.opt.wrong{background:#ffd5dc}
+.why{margin:10px 0 0;color:var(--muted)}
+.score{border:3px solid var(--ink);border-radius:16px;padding:14px;background:var(--saffron);display:grid;gap:4px;box-shadow:var(--pop)}
+.small{min-height:42px;font-size:1rem;padding:0 16px}
+.model{margin-top:10px;padding:10px 14px;border-left:5px solid var(--teal);background:#fff;border-radius:8px}
+.model p{margin:4px 0}
+.flash{display:grid;gap:14px}
+.count{margin:0;color:var(--muted);font-weight:600}
+.fcard{min-height:230px;padding:22px 18px;border:3px solid var(--ink);border-radius:22px;background:#fff;box-shadow:var(--pop);display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;cursor:pointer;font-family:inherit}
+.fcard.back{background:var(--brand);color:#fff}
+.fcard .side{font-size:.85rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.fcard .ftext{font-family:var(--display);font-weight:800;font-size:1.35rem;line-height:1.35;margin:12px 0}
+.fcard .tapme{font-size:.85rem;opacity:.7}
+.flash .actions{display:flex;gap:12px}
+.flash .actions .btn{flex:1}
+.who{gap:10px}
+.who .linkbtn{white-space:nowrap}
+@media(max-width:480px){.who .avatar{display:none}.wordmark{font-size:1.25rem}}
+.upgrade small{font-size:.85rem;opacity:.85}
