@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import logo from "../logo.png";
 import { Mic } from "../Extras";
+import { track } from "../lib/track";
 import { useAccount, SetupCard, profileText } from "../Account";
 import { subjectsFor, SUBJECT_COLORS } from "../lib/boards";
 
@@ -13,10 +14,12 @@ const TOOLS = [
   { id: "exam", name: "Exam practice", hint: "Type a chapter. Get 5 board-style questions with model answers.", ph: "Example: Quadratic equations, or Chapter 4 Carbon and its compounds", btn: "Make my practice paper" },
 ];
 
-function Quiz({ items }) {
+function Quiz({ items, onDone }) {
   const [picked, setPicked] = useState({});
   const done = Object.keys(picked).length;
   const score = items.reduce((n, it, i) => n + (picked[i] === it.answer ? 1 : 0), 0);
+  const finished = done === items.length;
+  useEffect(() => { if (finished && onDone) onDone(score, items.length); }, [finished]);
   return (
     <div className="study-list">
       {items.map((it, i) => (
@@ -113,7 +116,7 @@ export default function Study() {
       const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ mode: tool, subject, lang, notes: text }) });
       const d = await r.json();
       if (!r.ok) setError(d.error || "Something went wrong.");
-      else { setResult({ mode: tool, items: d.items, key: Date.now() }); setLeft(d.left); }
+      else { setResult({ mode: tool, subject, items: d.items, key: Date.now() }); setLeft(d.left); track(session, { kind: tool, subject }); }
     } catch { setError("Could not reach the server. Check your internet and try again."); }
     setLoading(false);
   }
@@ -135,7 +138,7 @@ export default function Study() {
   const topbar = (
     <div className="topbar">
       {brand}
-      <div className="who"><a className="linkbtn" href="/">Ask a doubt</a></div>
+      <div className="who"><a className="linkbtn" href="/">Ask a doubt</a><a className="linkbtn" href="/progress">Progress</a></div>
     </div>
   );
   if (!acc) return <div className="shell">{topbar}<p className="sub" style={{ paddingTop: 16 }}>Loading…</p></div>;
@@ -193,7 +196,7 @@ export default function Study() {
           ) : result ? (
             <div className="panel" key={result.key}>
               <h2 style={{ margin: "0 0 12px", fontFamily: "var(--display)", fontWeight: 800 }}>{TOOLS.find(t => t.id === result.mode).name}</h2>
-              {result.mode === "quiz" && <Quiz items={result.items} />}
+              {result.mode === "quiz" && <Quiz items={result.items} onDone={(sc, tot) => track(session, { kind: "score", subject: result.subject, score: sc, total: tot })} />}
               {result.mode === "cards" && <Cards items={result.items} />}
               {result.mode === "exam" && <Exam items={result.items} />}
             </div>
