@@ -187,3 +187,30 @@ select.sel{min-height:50px;padding:0 12px;font-size:16px;font-weight:600;backgro
 .btn.mic.live{background:#fde7ee;border-color:#c0173e;color:#c0173e;animation:micpulse 1.2s infinite}
 .micerr{color:#c0173e;font-weight:600}
 @keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(192,23,62,.35)}50%{box-shadow:0 0 0 8px rgba(192,23,62,0)}}
+
+/* Progress + Listen */
+.btn.listen{display:inline-flex;align-items:center;gap:8px;margin-top:12px}
+.btn.listen.live{background:#e6f8f4;border-color:#01b69c;color:#067d6c}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 16px}
+.stat{background:#fff;border:3px solid #171c79;border-radius:16px;box-shadow:4px 4px 0 #171c79;padding:12px 8px;text-align:center}
+.stat b{display:block;font-family:var(--display);font-size:2rem;line-height:1.1;color:#20278f}
+.stat span{font-size:.85rem;font-weight:600}
+.tipbox{margin-bottom:16px;background:#fff8e1}
+.ph{margin:0 0 12px;font-family:var(--display);font-weight:800}
+.bars{display:flex;align-items:flex-end;gap:10px;height:170px}
+.barcol{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
+.bar{display:block;width:100%;max-width:44px;background:#01b69c;border:2px solid #171c79;border-radius:8px 8px 0 0;min-height:4px}
+.barn{font-weight:700;font-size:.85rem;min-height:1.2em}
+.barl{font-size:.8rem;font-weight:600}
+.srows{display:grid;gap:10px}
+.srow{display:grid;grid-template-columns:1.2fr 1.4fr 1.2fr;gap:8px;align-items:center;padding:10px 0;border-bottom:2px dashed #d5d9f5}
+.sname{font-weight:800}
+.smeta{font-size:.9rem}
+.sscore{display:flex;align-items:center;gap:8px}
+.meterbar{flex:1;height:12px;background:#e6e9ff;border:2px solid #171c79;border-radius:99px;overflow:hidden;display:block}
+.meterbar i{display:block;height:100%}
+.meterbar.good i{background:#01b69c}
+.meterbar.ok i{background:#f7b302}
+.meterbar.low i{background:#e5484d}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}.srow{grid-template-columns:1fr 1fr}.sscore{grid-column:1/-1}}
+@media(max-width:560px){.topbar{flex-wrap:wrap;row-gap:6px}.who{flex-wrap:wrap;justify-content:flex-end;gap:4px 12px}}
