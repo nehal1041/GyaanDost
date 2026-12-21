@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getBoard } from "../../../lib/boards";
+import { planKey, priceFor } from "../../../lib/boards";
+import { loadAccount } from "../../../lib/plan";
 
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
@@ -15,15 +16,16 @@ export async function POST(req) {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keyId || !keySecret) return NextResponse.json({ error: "Payments are not set up yet." }, { status: 500 });
 
-  let body = {};
-  try { body = await req.json(); } catch {}
-  const board = getBoard(body.board);
+  const acct = await loadAccount(admin, user.id);
+  if (!acct.setup) return NextResponse.json({ error: "Please choose your board and class first." }, { status: 400 });
+  const key = planKey(acct.board, acct.cls, acct.stream);
+  const price = priceFor(acct.board, acct.cls, acct.stream);
 
   try {
     const r = await fetch("https://api.razorpay.com/v1/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Basic " + Buffer.from(keyId + ":" + keySecret).toString("base64") },
-      body: JSON.stringify({ amount: board.price, currency: "INR", receipt: "gd_" + Date.now(), notes: { user_id: user.id, board: board.id } }),
+      body: JSON.stringify({ amount: price, currency: "INR", receipt: "gd_" + Date.now(), notes: { user_id: user.id, key } }),
     });
     const d = await r.json();
     if (!r.ok) return NextResponse.json({ error: "Could not create the order: " + (d.error?.description || r.status) }, { status: 502 });
