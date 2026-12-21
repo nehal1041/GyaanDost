@@ -1,9 +1,19 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "./lib/supabase";
 
-const SUBJECTS = ["Maths", "Science", "Social Science", "English", "Gujarati", "Hindi", "Physics", "Chemistry", "Biology", "Accountancy", "Economics"];
-const LANGS = ["Gujarati", "Hindi", "English"];
+// Turn this to true after the payment setup is finished.
+const PAYMENTS_ON = false;
+
+const CLASSES = [8, 9, 10, 11, 12];
+const SUBJECTS = [
+  ["Maths", "var(--rose)"], ["Science", "var(--teal)"], ["Social Science", "var(--saffron)"],
+  ["English", "var(--blue)"], ["Gujarati", "var(--violet)"], ["Hindi", "var(--orange)"],
+  ["Physics", "var(--blue)"], ["Chemistry", "var(--teal)"], ["Biology", "var(--saffron)"],
+  ["Accountancy", "var(--violet)"], ["Economics", "var(--orange)"],
+];
+const LANGS = [["Gujarati", "ગુજરાતી"], ["Hindi", "हिन्दी"], ["English", "English"]];
+const FREE = 5;
 
 function resizeImage(file) {
   return new Promise((resolve, reject) => {
@@ -23,26 +33,97 @@ function resizeImage(file) {
   });
 }
 
+function loadRazorpay() {
+  return new Promise(resolve => {
+    if (window.Razorpay) return resolve(true);
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
+
+function Mascot({ size = 44 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M15 9H49a5 5 0 0 1 5 5V40a5 5 0 0 1-5 5H31L19 56V45H15a5 5 0 0 1-5-5V14a5 5 0 0 1 5-5z" fill="#e11d74" stroke="#1b1646" strokeWidth="3" strokeLinejoin="round" />
+      <circle cx="24" cy="24" r="5.5" fill="#fff" stroke="#1b1646" strokeWidth="2.5" />
+      <circle cx="40" cy="24" r="5.5" fill="#fff" stroke="#1b1646" strokeWidth="2.5" />
+      <circle cx="25.5" cy="25" r="2.3" fill="#1b1646" />
+      <circle cx="41.5" cy="25" r="2.3" fill="#1b1646" />
+      <path d="M24 34q8 8 16 0" fill="none" stroke="#1b1646" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
+    </svg>
+  );
+}
+
+function Answer({ text }) {
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+  const last = lines.length - 1;
+  return (
+    <section className="answer" aria-live="polite">
+      <header>Here is how to solve it</header>
+      <div className="body">
+        {lines.map((l, i) => {
+          const m = l.match(/^(\d+)[.)]\s+(.*)$/);
+          if (m) return <div className="step" key={i}><span className="num">{m[1]}</span><p>{m[2]}</p></div>;
+          if (/^(answer|ans\b|ઉત્તર|उत्तर)/i.test(l)) return <p className="final" key={i}>{l}</p>;
+          if (i === last && lines.length > 2) return <p className="callout" key={i}>{l}</p>;
+          return <p className="line" key={i}>{l}</p>;
+        })}
+      </div>
+    </section>
+  );
+}
+
 export default function Home() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
-  const [cls, setCls] = useState("10");
+  const [cls, setCls] = useState(10);
   const [subject, setSubject] = useState("Maths");
   const [lang, setLang] = useState("Gujarati");
   const [q, setQ] = useState("");
   const [image, setImage] = useState("");
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [left, setLeft] = useState(null);
+  const [pro, setPro] = useState(false);
+  const [until, setUntil] = useState(null);
+  const outRef = useRef(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  async function loadMe(token) {
+    try {
+      const r = await fetch("/api/me", { headers: { Authorization: "Bearer " + token } });
+      const d = await r.json();
+      if (r.ok) { setLeft(d.left); setPro(d.pro); setUntil(d.until); }
+    } catch {}
+  }
+  useEffect(() => { if (session) loadMe(session.access_token); }, [session]);
+
+  useEffect(() => {
+    if ((loading || answer) && outRef.current && window.innerWidth < 920) {
+      outRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [loading, answer]);
 
   async function emailLogin() {
     setError("");
@@ -65,11 +146,11 @@ export default function Home() {
   }
 
   async function ask() {
-    setError(""); setAnswer("");
+    setError(""); setNotice(""); setAnswer("");
     if (!q.trim() && !image) return setError("Type your question or add a photo first.");
     setLoading(true);
     try {
-      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ cls, subject, lang, q, image }) });
+      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ cls: String(cls), subject, lang, q, image }) });
       const d = await r.json();
       if (!r.ok) { if (r.status === 429) setLeft(0); throw new Error(d.error || "Something went wrong. Try again."); }
       setAnswer(d.answer); setLeft(d.left);
@@ -77,58 +158,186 @@ export default function Home() {
     setLoading(false);
   }
 
-  if (!ready) return <main><p className="sub">Loading…</p></main>;
+  async function upgrade() {
+    setError(""); setNotice(""); setPaying(true);
+    try {
+      const ok = await loadRazorpay();
+      if (!ok) throw new Error("Could not load the payment window. Check your internet and try again.");
+      const r = await fetch("/api/pay/create", { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Could not start the payment.");
+      const rzp = new window.Razorpay({
+        key: d.keyId, amount: d.amount, currency: "INR", order_id: d.orderId,
+        name: "GyaanDost", description: "Pro pass: 30 days, 300 doubts a day",
+        prefill: { email: d.email }, theme: { color: "#e11d74" },
+        handler: async (resp) => {
+          try {
+            const v = await fetch("/api/pay/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(resp) });
+            const vd = await v.json();
+            if (!v.ok) throw new Error(vd.error || "Payment check failed.");
+            setNotice("Payment received. Your Pro pass is active.");
+            await loadMe(session.access_token);
+          } catch (e) {
+            setError(e.message + " If money was deducted, contact us with this payment ID: " + resp.razorpay_payment_id);
+          }
+          setPaying(false);
+        },
+        modal: { ondismiss: () => setPaying(false) },
+      });
+      rzp.open();
+    } catch (e) { setError(e.message); setPaying(false); }
+  }
+
+  const footer = <p className="footer"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
+
+  if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
   if (!session) {
     return (
-      <main>
-        <h1><span>GyaanDost</span></h1>
-        <p className="sub">Sign in to solve your school doubts. 5 free doubts every day.</p>
-        {sent ? (
-          <p>We sent a login link to <b>{email}</b>. Open it on this device to continue. Check Spam if you don't see it.</p>
-        ) : (
-          <>
-            <button onClick={googleLogin}>Continue with Google</button>
-            <p className="sub">or use your email</p>
-            <div className="row">
-              <input aria-label="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" style={{ font: "inherit", padding: "2px 10px", border: "1.5px solid var(--ink)", borderRadius: 6, background: "var(--card)", color: "inherit", minWidth: 240 }} />
-              <button onClick={emailLogin}>Send login link</button>
+      <div className="shell">
+        <div className="topbar">
+          <span className="brand"><Mascot /><span className="wordmark">GyaanDost</span></span>
+        </div>
+        <div className="login">
+          <section className="hero bandhani">
+            <div className="say">
+              <h1>Stuck on a school question? Ask your Dost.</h1>
+              <p>Step-by-step help for Class 8 to 12, in Gujarati, Hindi or English.</p>
+              <ul className="perks">
+                <li>Type it, or snap a photo of the question</li>
+                <li>Answers in simple words, with an exam tip</li>
+                <li>{FREE} free doubts every day</li>
+              </ul>
             </div>
-          </>
-        )}
-        {error && <p className="err" role="alert">{error}</p>}
-      </main>
+          </section>
+          <section className="panel">
+            <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "1.5rem", margin: "0 0 12px" }}>Sign in to start</h2>
+            {sent ? (
+              <p>We sent a login link to <b>{email}</b>. Open it on this device to continue. Check Spam if you do not see it.</p>
+            ) : (
+              <>
+                <button className="btn google" onClick={googleLogin}>Continue with Google</button>
+                <div className="or">or use your email</div>
+                <div className="group">
+                  <input className="field" aria-label="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
+                </div>
+                <button className="btn primary" style={{ width: "100%" }} onClick={emailLogin}>Send login link</button>
+              </>
+            )}
+            {error && <p className="note err" role="alert">{error}</p>}
+          </section>
+        </div>
+        {footer}
+      </div>
     );
   }
 
+  const raw = (session.user.user_metadata && (session.user.user_metadata.full_name || session.user.user_metadata.name)) || session.user.email.split("@")[0];
+  const first = raw.split(/[ ._]/)[0];
+  const name = first.charAt(0).toUpperCase() + first.slice(1);
+
   return (
-    <main>
-      <h1><span>GyaanDost</span></h1>
-      <p className="sub">{session.user.email} · <a href="#" onClick={e => { e.preventDefault(); supabase.auth.signOut(); }}>Sign out</a></p>
-      <div className="row">
-        <select aria-label="Class" value={cls} onChange={e => setCls(e.target.value)}>{[8,9,10,11,12].map(c => <option key={c} value={c}>Class {c}</option>)}</select>
-        <select aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)}>{SUBJECTS.map(s => <option key={s}>{s}</option>)}</select>
-        <select aria-label="Answer language" value={lang} onChange={e => setLang(e.target.value)}>{LANGS.map(l => <option key={l}>{l}</option>)}</select>
+    <div className="shell">
+      <div className="topbar">
+        <span className="brand"><Mascot /><span className="wordmark">GyaanDost</span></span>
+        <div className="who">
+          {pro && <span className="badge">Pro</span>}
+          <span className="avatar" aria-hidden="true">{name.charAt(0)}</span>
+          <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button>
+        </div>
       </div>
-      <textarea aria-label="Your doubt" value={q} onChange={e => setQ(e.target.value)} placeholder="Write your question here, or add a photo of it" />
-      <div className="row" style={{ marginTop: 12, alignItems: "center" }}>
-        <label style={{ padding: "4px 16px", border: "1.5px solid var(--ink)", borderRadius: 6, background: "var(--card)", cursor: "pointer", fontWeight: 600 }}>
-          Add photo
-          <input type="file" accept="image/*" onChange={pickImage} style={{ display: "none" }} />
-        </label>
-        {image && (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            <img src={image} alt="Your question" style={{ height: 56, borderRadius: 4, border: "1px solid var(--ink)" }} />
-            <button type="button" onClick={() => setImage("")} style={{ background: "var(--card)" }}>Remove</button>
-          </span>
-        )}
+
+      <section className="hero bandhani">
+        <div className="say">
+          <h1>નમસ્તે, {name}! What are you stuck on?</h1>
+          <p>Pick your class and subject, then ask.</p>
+        </div>
+      </section>
+
+      <div className="grid">
+        <section className="panel">
+          <div className="group">
+            <span className="label" id="cl">Class</span>
+            <div className="chips" role="group" aria-labelledby="cl">
+              {CLASSES.map(c => <button key={c} className="chip round" aria-pressed={cls === c} onClick={() => setCls(c)} style={{ "--c": "var(--saffron)" }}>{c}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <span className="label" id="sb">Subject</span>
+            <div className="chips" role="group" aria-labelledby="sb">
+              {SUBJECTS.map(([s, c]) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": c }}>{s}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <span className="label" id="ln">Answer in</span>
+            <div className="seg" role="group" aria-labelledby="ln">
+              {LANGS.map(([v, t]) => <button key={v} aria-pressed={lang === v} onClick={() => setLang(v)}>{t}</button>)}
+            </div>
+          </div>
+          <div className="group" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor="q">Your doubt</label>
+            <textarea id="q" className="ask" value={q} onChange={e => setQ(e.target.value)} placeholder="Type your question here, or add a photo of it" />
+          </div>
+
+          <div className="actions">
+            <label className="btn" style={{ cursor: "pointer" }}>
+              <CameraIcon /> Add photo
+              <input type="file" accept="image/*" onChange={pickImage} style={{ display: "none" }} />
+            </label>
+            {image && (
+              <span className="thumb">
+                <img src={image} alt="Your question" />
+                <button className="linkbtn" onClick={() => setImage("")}>Remove</button>
+              </span>
+            )}
+          </div>
+          <div className="actions">
+            <button className="btn primary" onClick={ask} disabled={loading}>{loading ? "Solving…" : "Solve my doubt"}</button>
+          </div>
+
+          <div className="meter">
+            {pro ? (
+              <span>Pro pass active until {new Date(until).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+            ) : left === null ? (
+              <span>{FREE} free doubts every day</span>
+            ) : (
+              <>
+                <span className="pips" aria-hidden="true">{Array.from({ length: FREE }, (_, i) => <i key={i} className={i < left ? "on" : ""} />)}</span>
+                <span>{left} of {FREE} free {left === 1 ? "doubt" : "doubts"} left today</span>
+              </>
+            )}
+          </div>
+
+          {PAYMENTS_ON && (
+            <div className="upgrade">
+              <span><b>Need more doubts?</b><br />Pro: 300 a day for 30 days.</span>
+              <button className="btn flat" onClick={upgrade} disabled={paying}>{paying ? "Opening…" : pro ? "Add 30 days: ₹99" : "Get Pro: ₹99"}</button>
+            </div>
+          )}
+
+          {notice && <p className="note ok" role="status">{notice}</p>}
+          {error && <p className="note err" role="alert">{error}</p>}
+        </section>
+
+        <div ref={outRef} style={{ scrollMarginTop: 12 }}>
+          {loading ? (
+            <div className="panel working"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>Working it out, step by step…</div>
+          ) : answer ? (
+            <Answer text={answer} />
+          ) : (
+            <div className="empty">
+              <Mascot size={56} />
+              <h2>Your answer will show up here</h2>
+              <ol>
+                <li><span className="num">1</span>Choose your class and subject</li>
+                <li><span className="num">2</span>Type the question or add a photo</li>
+                <li><span className="num">3</span>Press Solve my doubt</li>
+              </ol>
+            </div>
+          )}
+        </div>
       </div>
-      <div className="row" style={{ alignItems: "center" }}>
-        <button onClick={ask} disabled={loading}>{loading ? "Solving…" : "Solve my doubt"}</button>
-        {left !== null && <span className="left">{left} doubts left today</span>}
-      </div>
-      {error && <p className="err" role="alert">{error}</p>}
-      {answer && <div className="answer" aria-live="polite">{answer}</div>}
-    </main>
+      {footer}
+    </div>
   );
 }
