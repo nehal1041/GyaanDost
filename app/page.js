@@ -4,7 +4,7 @@ import { supabase } from "./lib/supabase";
 import logo from "./logo.png";
 
 // Turn this to true after the payment setup is finished.
-const PAYMENTS_ON = false;
+const PAYMENTS_ON = true;
 
 const CLASSES = [8, 9, 10, 11, 12];
 const SUBJECTS = [
