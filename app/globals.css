@@ -138,3 +138,6 @@ main p{margin:8px 0}
 .field{width:100%;min-height:50px;padding:0 14px;border:3px solid var(--ink);border-radius:14px;background:#fff;font-weight:500}
 .footer{padding:8px 0 36px;color:var(--muted);font-size:.95rem}
 .footer a{margin:0 4px}
+.symbols{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sym{min-width:42px;min-height:42px;padding:0 10px;border:2.5px solid var(--ink);border-radius:10px;background:#fff;font-family:var(--display);font-weight:800;font-size:1.15rem;cursor:pointer}
+.sym:active{background:var(--saffron)}
