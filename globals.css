@@ -16,3 +16,6 @@ button:disabled{opacity:.5;cursor:wait}
 .answer{margin-top:20px;padding:8px 16px;background:var(--card);border:1.5px solid var(--ink);border-radius:6px;white-space:pre-wrap}
 .err{color:var(--red);font-weight:600}
 .left{color:var(--muted);font-size:.9rem}
+.symbols{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sym{min-width:42px;min-height:42px;padding:0 10px;border:2.5px solid var(--ink);border-radius:10px;background:#fff;font-family:var(--display);font-weight:800;font-size:1.15rem;cursor:pointer}
+.sym:active{background:var(--saffron)}
