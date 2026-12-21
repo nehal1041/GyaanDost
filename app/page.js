@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "./lib/supabase";
 import logo from "./logo.png";
 import { Mic, Install } from "./Extras";
+import { Listen } from "./Listen";
+import { track } from "./lib/track";
 import { useAccount, ProfileForm, SetupCard, isComplete, readSaved, writeSaved, LOCK_NOTE, profileText } from "./Account";
 import { priceFor, planKey, planLabel, shortLabel, subjectsFor, SUBJECT_COLORS, rupees } from "./lib/boards";
 
