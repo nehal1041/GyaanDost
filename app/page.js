@@ -2,6 +2,8 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./lib/supabase";
 import logo from "./logo.png";
+import BoardPicker, { useBoard } from "./BoardPicker";
+import { getBoard, rupees } from "./lib/boards";
 
 // Turn this to true after the payment setup is finished.
 const PAYMENTS_ON = true;
@@ -93,6 +95,8 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [paying, setPaying] = useState(false);
   const [left, setLeft] = useState(null);
+  const [board, setBoard] = useBoard();
+  const [proBoard, setProBoard] = useState(null);
   const [pro, setPro] = useState(false);
   const [until, setUntil] = useState(null);
   const outRef = useRef(null);
@@ -106,12 +110,12 @@ export default function Home() {
 
   async function loadMe(token) {
     try {
-      const r = await fetch("/api/me", { headers: { Authorization: "Bearer " + token } });
+      const r = await fetch("/api/me?board=" + board, { headers: { Authorization: "Bearer " + token } });
       const d = await r.json();
-      if (r.ok) { setLeft(d.left); setPro(d.pro); setUntil(d.until); }
+      if (r.ok) { setLeft(d.left); setPro(d.pro); setProBoard(d.proBoard); setUntil(d.until); }
     } catch {}
   }
-  useEffect(() => { if (session) loadMe(session.access_token); }, [session]);
+  useEffect(() => { if (session) loadMe(session.access_token); }, [session, board]);
 
   useEffect(() => {
     if ((loading || answer) && outRef.current && window.innerWidth < 920) {
@@ -154,7 +158,7 @@ export default function Home() {
     if (!q.trim() && !image) return setError("Type your question or add a photo first.");
     setLoading(true);
     try {
-      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ cls: String(cls), subject, lang, q, image }) });
+      const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ cls: String(cls), subject, lang, q, image, board }) });
       const d = await r.json();
       if (!r.ok) { if (r.status === 429) setLeft(0); throw new Error(d.error || "Something went wrong. Try again."); }
       setAnswer(d.answer); setLeft(d.left);
@@ -167,19 +171,19 @@ export default function Home() {
     try {
       const ok = await loadRazorpay();
       if (!ok) throw new Error("Could not load the payment window. Check your internet and try again.");
-      const r = await fetch("/api/pay/create", { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
+      const r = await fetch("/api/pay/create", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ board }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Could not start the payment.");
       const rzp = new window.Razorpay({
         key: d.keyId, amount: d.amount, currency: "INR", order_id: d.orderId,
-        name: "GyaanDost", description: "Pro pass: 30 days, 300 doubts a day",
+        name: "GyaanDost", description: "Pro pass for " + getBoard(board).label + ": 30 days, 300 doubts a day",
         prefill: { email: d.email }, theme: { color: "#20278f" },
         handler: async (resp) => {
           try {
             const v = await fetch("/api/pay/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(resp) });
             const vd = await v.json();
             if (!v.ok) throw new Error(vd.error || "Payment check failed.");
-            setNotice("Payment received. Your Pro pass is active.");
+            setNotice("Payment received. Your Pro pass for " + getBoard(board).label + " is active.");
             await loadMe(session.access_token);
           } catch (e) {
             setError(e.message + " If money was deducted, contact us with this payment ID: " + resp.razorpay_payment_id);
@@ -193,6 +197,7 @@ export default function Home() {
   }
 
   const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
+  const price = rupees(getBoard(board).price);
 
   if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
@@ -246,7 +251,8 @@ export default function Home() {
       <div className="topbar">
         <span className="brand"><Mascot /><span className="wordmark">Gyaan<i>Dost</i></span></span>
         <div className="who">
-          {pro && <span className="badge">Pro</span>}
+          <a className="linkbtn" href="/study">Study</a>
+          {proBoard && <span className="badge">Pro · {proBoard === "INTL" ? "Intl" : proBoard}</span>}
           <span className="avatar" aria-hidden="true">{name.charAt(0)}</span>
           <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button>
         </div>
@@ -261,6 +267,7 @@ export default function Home() {
 
       <div className="grid">
         <section className="panel">
+          <BoardPicker board={board} setBoard={setBoard} />
           <div className="group">
             <span className="label" id="cl">Class</span>
             <div className="chips" role="group" aria-labelledby="cl">
@@ -318,8 +325,8 @@ export default function Home() {
 
           {PAYMENTS_ON && (
             <div className="upgrade">
-              <span><b>Need more doubts?</b><br />Pro: 300 a day for 30 days.</span>
-              <button className="btn flat" onClick={upgrade} disabled={paying}>{paying ? "Opening…" : pro ? "Add 30 days: ₹99" : "Get Pro: ₹99"}</button>
+              <span><b>Need more doubts?</b><br />Pro for {getBoard(board).label}: 300 a day for 30 days.{proBoard && proBoard !== board && <><br /><small>Your current Pro pass is for {getBoard(proBoard).label}. A pass for {getBoard(board).label} replaces it.</small></>}</span>
+              <button className="btn flat" onClick={upgrade} disabled={paying}>{paying ? "Opening…" : pro ? "Add 30 days: ₹" + price : "Get Pro: ₹" + price}</button>
             </div>
           )}
 
