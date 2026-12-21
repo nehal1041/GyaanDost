@@ -181,7 +181,7 @@ export default function Study() {
           </div>
           <div className="actions">
             <Mic lang={lang} onText={t => setText(v => ((v ? v + " " : "") + t).slice(0, tool === "exam" ? 300 : 4000))} />
-            <button className="btn primary" onClick={make}
+            <button className="btn primary" onClick={make} disabled={loading}>{loading ? "Making it…" : T.btn}</button>
           </div>
           <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>Each one uses 1 of your daily doubts.{left !== null && " " + left + " left today."}</p>
           {error && <p className="note err" role="alert">{error}</p>}
@@ -202,7 +202,7 @@ export default function Study() {
               <img src={logo.src} alt="" height={56} style={{ width: "auto" }} />
               <h2>Your study set will show up here</h2>
               <ol>
-                <li><span className="num">1</span>Pick a tool and a subject</li>
+                <li><span className="num">1</span>Pick a tool, class and subject</li>
                 <li><span className="num">2</span>Paste your notes or type a chapter</li>
                 <li><span className="num">3</span>Press the button and start learning</li>
               </ol>
