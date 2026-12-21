@@ -2,15 +2,9 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import logo from "../logo.png";
-import BoardPicker, { useBoard } from "../BoardPicker";
+import { useAccount, SetupCard, profileText } from "../Account";
+import { subjectsFor, SUBJECT_COLORS } from "../lib/boards";
 
-const CLASSES = [8, 9, 10, 11, 12];
-const SUBJECTS = [
-  ["Maths", "var(--rose)"], ["Science", "var(--teal)"], ["Social Science", "var(--saffron)"],
-  ["English", "var(--blue)"], ["Gujarati", "var(--violet)"], ["Hindi", "var(--orange)"],
-  ["Physics", "var(--blue)"], ["Chemistry", "var(--teal)"], ["Biology", "var(--saffron)"],
-  ["Accountancy", "var(--violet)"], ["Economics", "var(--orange)"],
-];
 const LANGS = [["Gujarati", "ગુજરાતી"], ["Hindi", "हिन्दी"], ["English", "English"]];
 const TOOLS = [
   { id: "quiz", name: "Notes to quiz", hint: "Paste your notes. Get 6 questions to test yourself.", ph: "Paste your notes or a textbook paragraph here…", btn: "Make my quiz" },
@@ -84,9 +78,7 @@ function Exam({ items }) {
 export default function Study() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
-  const [board, setBoard] = useBoard();
   const [tool, setTool] = useState("quiz");
-  const [cls, setCls] = useState(10);
   const [subject, setSubject] = useState("Maths");
   const [lang, setLang] = useState("English");
   const [text, setText] = useState("");
@@ -95,6 +87,10 @@ export default function Study() {
   const [result, setResult] = useState(null);
   const [left, setLeft] = useState(null);
   const outRef = useRef(null);
+  const { acc, reload } = useAccount(session);
+  const subjects = acc && acc.setup ? subjectsFor(acc.cls, acc.stream) : [];
+  useEffect(() => { if (subjects.length && !subjects.includes(subject)) setSubject(subjects[0]); }, [acc]);
+  useEffect(() => { if (acc && acc.setup) setLeft(acc.left); }, [acc]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
@@ -113,7 +109,7 @@ export default function Study() {
     setLoading(true);
     setResult(null);
     try {
-      const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ mode: tool, cls: String(cls), subject, lang, notes: text, board }) });
+      const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ mode: tool, subject, lang, notes: text }) });
       const d = await r.json();
       if (!r.ok) setError(d.error || "Something went wrong.");
       else { setResult({ mode: tool, items: d.items, key: Date.now() }); setLeft(d.left); }
@@ -135,17 +131,24 @@ export default function Study() {
     );
   }
 
+  const topbar = (
+    <div className="topbar">
+      {brand}
+      <div className="who"><a className="linkbtn" href="/">Ask a doubt</a></div>
+    </div>
+  );
+  if (!acc) return <div className="shell">{topbar}<p className="sub" style={{ paddingTop: 16 }}>Loading…</p></div>;
+  if (!acc.setup) return <div className="shell">{topbar}<SetupCard session={session} onDone={reload} /></div>;
+
   return (
     <div className="shell">
-      <div className="topbar">
-        {brand}
-        <div className="who"><a className="linkbtn" href="/">Ask a doubt</a></div>
-      </div>
+      {topbar}
 
       <section className="hero bandhani">
         <div className="say">
           <h1>Study with your Dost</h1>
           <p>Quizzes, flashcards and practice papers in seconds.</p>
+          <span className="pill">{profileText(acc)}</span>
         </div>
       </section>
 
@@ -158,17 +161,10 @@ export default function Study() {
             </div>
             <p className="sub" style={{ margin: "8px 0 0" }}>{T.hint}</p>
           </div>
-          <BoardPicker board={board} setBoard={setBoard} />
-          <div className="group">
-            <span className="label" id="cl">Class</span>
-            <div className="chips" role="group" aria-labelledby="cl">
-              {CLASSES.map(c => <button key={c} className="chip round" aria-pressed={cls === c} onClick={() => setCls(c)} style={{ "--c": "var(--saffron)" }}>{c}</button>)}
-            </div>
-          </div>
           <div className="group">
             <span className="label" id="sb">Subject</span>
             <div className="chips" role="group" aria-labelledby="sb">
-              {SUBJECTS.map(([s, c]) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": c }}>{s}</button>)}
+              {subjects.map((s, i) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": SUBJECT_COLORS[i % SUBJECT_COLORS.length] }}>{s}</button>)}
             </div>
           </div>
           <div className="group">
@@ -204,7 +200,7 @@ export default function Study() {
               <img src={logo.src} alt="" height={56} style={{ width: "auto" }} />
               <h2>Your study set will show up here</h2>
               <ol>
-                <li><span className="num">1</span>Pick a tool, class and subject</li>
+                <li><span className="num">1</span>Pick a tool and a subject</li>
                 <li><span className="num">2</span>Paste your notes or type a chapter</li>
                 <li><span className="num">3</span>Press the button and start learning</li>
               </ol>
