@@ -1,0 +1,218 @@
+"use client";
+import { useState, useEffect, useRef } from "react";
+import { supabase } from "../lib/supabase";
+import logo from "../logo.png";
+import BoardPicker, { useBoard } from "../BoardPicker";
+
+const CLASSES = [8, 9, 10, 11, 12];
+const SUBJECTS = [
+  ["Maths", "var(--rose)"], ["Science", "var(--teal)"], ["Social Science", "var(--saffron)"],
+  ["English", "var(--blue)"], ["Gujarati", "var(--violet)"], ["Hindi", "var(--orange)"],
+  ["Physics", "var(--blue)"], ["Chemistry", "var(--teal)"], ["Biology", "var(--saffron)"],
+  ["Accountancy", "var(--violet)"], ["Economics", "var(--orange)"],
+];
+const LANGS = [["Gujarati", "ગુજરાતી"], ["Hindi", "हिन्दी"], ["English", "English"]];
+const TOOLS = [
+  { id: "quiz", name: "Notes to quiz", hint: "Paste your notes. Get 6 questions to test yourself.", ph: "Paste your notes or a textbook paragraph here…", btn: "Make my quiz" },
+  { id: "cards", name: "Flashcards", hint: "Paste your notes. Get 10 flip cards to revise fast.", ph: "Paste your notes or a textbook paragraph here…", btn: "Make my flashcards" },
+  { id: "exam", name: "Exam practice", hint: "Type a chapter. Get 5 board-style questions with model answers.", ph: "Example: Quadratic equations, or Chapter 4 Carbon and its compounds", btn: "Make my practice paper" },
+];
+
+function Quiz({ items }) {
+  const [picked, setPicked] = useState({});
+  const done = Object.keys(picked).length;
+  const score = items.reduce((n, it, i) => n + (picked[i] === it.answer ? 1 : 0), 0);
+  return (
+    <div className="study-list">
+      {items.map((it, i) => (
+        <div className="qcard" key={i}>
+          <p className="qtext"><span className="num">{i + 1}</span>{it.q}</p>
+          <div className="opts">
+            {it.options.map((o, j) => {
+              const has = picked[i] !== undefined;
+              const cls = has ? (j === it.answer ? "right" : j === picked[i] ? "wrong" : "") : "";
+              return <button key={j} className={"opt " + cls} disabled={has} onClick={() => setPicked({ ...picked, [i]: j })}>{o}</button>;
+            })}
+          </div>
+          {picked[i] !== undefined && it.why && <p className="why">{picked[i] === it.answer ? "Correct. " : "Not quite. "}{it.why}</p>}
+        </div>
+      ))}
+      {done === items.length && (
+        <div className="score"><b>You scored {score} out of {items.length}</b><span>{score === items.length ? "Perfect! You are exam ready." : score >= items.length / 2 ? "Good job. Revise the ones you missed." : "Read your notes once more and try again."}</span></div>
+      )}
+    </div>
+  );
+}
+
+function Cards({ items }) {
+  const [i, setI] = useState(0);
+  const [flip, setFlip] = useState(false);
+  const go = d => { setFlip(false); setI((i + d + items.length) % items.length); };
+  const c = items[i];
+  return (
+    <div className="flash">
+      <p className="count">Card {i + 1} of {items.length}</p>
+      <button className={"fcard" + (flip ? " back" : "")} onClick={() => setFlip(!flip)} aria-label="Flip the card">
+        <span className="side">{flip ? "Answer" : "Question"}</span>
+        <span className="ftext">{flip ? c.back : c.front}</span>
+        <span className="tapme">Tap to flip</span>
+      </button>
+      <div className="actions">
+        <button className="btn" onClick={() => go(-1)}>Back</button>
+        <button className="btn primary" onClick={() => go(1)}>Next</button>
+      </div>
+    </div>
+  );
+}
+
+function Exam({ items }) {
+  const [open, setOpen] = useState({});
+  return (
+    <div className="study-list">
+      {items.map((it, i) => (
+        <div className="qcard" key={i}>
+          <p className="qtext"><span className="num">{i + 1}</span>{it.q}<span className="marks">{it.marks} {it.marks === 1 ? "mark" : "marks"}</span></p>
+          <button className="btn flat small" onClick={() => setOpen({ ...open, [i]: !open[i] })}>{open[i] ? "Hide model answer" : "Show model answer"}</button>
+          {open[i] && <div className="model">{it.answer.split("\n").map((l, k) => <p key={k}>{l}</p>)}</div>}
+        </div>
+      ))}
+      <p className="why">Try writing your own answer first, then compare.</p>
+    </div>
+  );
+}
+
+export default function Study() {
+  const [session, setSession] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [board, setBoard] = useBoard();
+  const [tool, setTool] = useState("quiz");
+  const [cls, setCls] = useState(10);
+  const [subject, setSubject] = useState("Maths");
+  const [lang, setLang] = useState("English");
+  const [text, setText] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
+  const [left, setLeft] = useState(null);
+  const outRef = useRef(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if ((loading || result) && outRef.current && window.innerWidth < 920) outRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [loading, result]);
+
+  const T = TOOLS.find(t => t.id === tool);
+
+  async function make() {
+    setError("");
+    setLoading(true);
+    setResult(null);
+    try {
+      const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ mode: tool, cls: String(cls), subject, lang, notes: text, board }) });
+      const d = await r.json();
+      if (!r.ok) setError(d.error || "Something went wrong.");
+      else { setResult({ mode: tool, items: d.items, key: Date.now() }); setLeft(d.left); }
+    } catch { setError("Could not reach the server. Check your internet and try again."); }
+    setLoading(false);
+  }
+
+  const brand = <a className="brand" href="/"><img src={logo.src} alt="" height={44} style={{ width: "auto", display: "block" }} /><span className="wordmark">Gyaan<i>Dost</i></span></a>;
+
+  if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
+
+  if (!session) {
+    return (
+      <div className="shell">
+        <div className="topbar">{brand}</div>
+        <section className="hero bandhani"><div className="say"><h1>Study tools</h1><p>Please sign in first to make quizzes and flashcards.</p></div></section>
+        <a className="btn primary" href="/">Go to sign in</a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="shell">
+      <div className="topbar">
+        {brand}
+        <div className="who"><a className="linkbtn" href="/">Ask a doubt</a></div>
+      </div>
+
+      <section className="hero bandhani">
+        <div className="say">
+          <h1>Study with your Dost</h1>
+          <p>Quizzes, flashcards and practice papers in seconds.</p>
+        </div>
+      </section>
+
+      <div className="grid">
+        <section className="panel">
+          <div className="group">
+            <span className="label" id="tl">What do you want to make?</span>
+            <div className="seg tools" role="group" aria-labelledby="tl">
+              {TOOLS.map(t => <button key={t.id} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); setResult(null); setError(""); }}>{t.name}</button>)}
+            </div>
+            <p className="sub" style={{ margin: "8px 0 0" }}>{T.hint}</p>
+          </div>
+          <BoardPicker board={board} setBoard={setBoard} />
+          <div className="group">
+            <span className="label" id="cl">Class</span>
+            <div className="chips" role="group" aria-labelledby="cl">
+              {CLASSES.map(c => <button key={c} className="chip round" aria-pressed={cls === c} onClick={() => setCls(c)} style={{ "--c": "var(--saffron)" }}>{c}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <span className="label" id="sb">Subject</span>
+            <div className="chips" role="group" aria-labelledby="sb">
+              {SUBJECTS.map(([s, c]) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": c }}>{s}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <span className="label" id="ln">Language</span>
+            <div className="seg" role="group" aria-labelledby="ln">
+              {LANGS.map(([l, t]) => <button key={l} aria-pressed={lang === l} onClick={() => setLang(l)}>{t}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <label className="label" htmlFor="notes">{tool === "exam" ? "Chapter or topic" : "Your notes"}</label>
+            <textarea id="notes" className="field area" rows={tool === "exam" ? 2 : 8} maxLength={tool === "exam" ? 300 : 4000} value={text} onChange={e => setText(e.target.value)} placeholder={T.ph} />
+            {tool !== "exam" && <p className="sub" style={{ margin: "4px 0 0", fontSize: ".9rem" }}>{text.length} / 4000 letters</p>}
+          </div>
+          <div className="actions">
+            <button className="btn primary" onClick={make} disabled={loading}>{loading ? "Making it…" : T.btn}</button>
+          </div>
+          <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>Each one uses 1 of your daily doubts.{left !== null && " " + left + " left today."}</p>
+          {error && <p className="note err" role="alert">{error}</p>}
+        </section>
+
+        <div ref={outRef} style={{ scrollMarginTop: 12 }}>
+          {loading ? (
+            <div className="panel working"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>Your Dost is preparing it…</div>
+          ) : result ? (
+            <div className="panel" key={result.key}>
+              <h2 style={{ margin: "0 0 12px", fontFamily: "var(--display)", fontWeight: 800 }}>{TOOLS.find(t => t.id === result.mode).name}</h2>
+              {result.mode === "quiz" && <Quiz items={result.items} />}
+              {result.mode === "cards" && <Cards items={result.items} />}
+              {result.mode === "exam" && <Exam items={result.items} />}
+            </div>
+          ) : (
+            <div className="empty">
+              <img src={logo.src} alt="" height={56} style={{ width: "auto" }} />
+              <h2>Your study set will show up here</h2>
+              <ol>
+                <li><span className="num">1</span>Pick a tool, class and subject</li>
+                <li><span className="num">2</span>Paste your notes or type a chapter</li>
+                <li><span className="num">3</span>Press the button and start learning</li>
+              </ol>
+            </div>
+          )}
+        </div>
+      </div>
+      <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+    </div>
+  );
+}
