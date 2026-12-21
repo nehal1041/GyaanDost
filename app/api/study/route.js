@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { FREE_LIMIT, getBoard } from "../../lib/boards";
-import { planFor } from "../../lib/plan";
+import { FREE_LIMIT, getBoard, levelText, subjectsFor } from "../../lib/boards";
+import { loadAccount } from "../../lib/plan";
 
 export const maxDuration = 60;
 
@@ -55,8 +55,14 @@ export async function POST(req) {
   const user = u && u.user;
   if (!user) return NextResponse.json({ error: "Your login expired. Please sign in again." }, { status: 401 });
 
-  const { mode, cls, subject, lang, notes, board: boardId } = await req.json();
-  const board = getBoard(boardId);
+  const acct = await loadAccount(admin, user.id);
+  if (!acct.setup) return NextResponse.json({ error: "Please choose your board and class first." }, { status: 400 });
+  const board = getBoard(acct.board);
+  const cls = acct.cls;
+  const level = levelText(acct.cls, acct.stream);
+
+  const { mode, subject, lang, notes } = await req.json();
+  if (!subjectsFor(acct.cls, acct.stream).includes(subject)) return NextResponse.json({ error: "This subject is not part of your class." }, { status: 400 });
   if (!TASKS[mode]) return NextResponse.json({ error: "Unknown study tool." }, { status: 400 });
   const input = String(notes || "").trim();
   if (mode === "exam" ? input.length < 3 : input.length < 40) {
@@ -67,14 +73,14 @@ export async function POST(req) {
   }
   if (!process.env.GROQ_API_KEY) return NextResponse.json({ error: "Server is missing GROQ_API_KEY." }, { status: 500 });
 
-  const { pro, limit } = await planFor(admin, user.id, board.id);
+  const { pro, limit } = acct;
 
   const { data: used, error: uerr } = await admin.rpc("use_question", { p_user: user.id, p_limit: limit });
   if (uerr) return NextResponse.json({ error: "Limit check failed: " + uerr.message }, { status: 500 });
   if (used === -1) return NextResponse.json({ error: pro ? "Daily limit reached. Come back tomorrow." : "You've used today's " + FREE_LIMIT + " free tries. Come back tomorrow, or upgrade from the Ask a doubt page." }, { status: 429 });
 
   const L = LANG_RULE[lang] ? lang : "English";
-  const system = `You are GyaanDost, a study helper for Class ${cls} students following the ${board.syllabus}. Subject: ${subject}.
+  const system = `You are GyaanDost, a study helper for ${level} students following the ${board.syllabus}. Subject: ${subject}.
 ${LANG_RULE[L]} The JSON keys must stay exactly in English as shown. Use plain text in the values: no markdown, no ** or ### symbols, no LaTeX. Write maths like 2x + 6 = 14. Reply with ONLY the JSON object and nothing else.
 TASK: ${TASKS[mode]}`;
   const userMsg = mode === "exam" ? "Topic: " + input : "Notes:\n" + input;
