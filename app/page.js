@@ -15,6 +15,7 @@ const SUBJECTS = [
 ];
 const LANGS = [["Gujarati", "ગુજરાતી"], ["Hindi", "हिन्दी"], ["English", "English"]];
 const FREE = 5;
+const SYMBOLS = ["²","³","×","÷","√","π","½","^","(",")","=","≤","≥","°","→"];
 
 function resizeImage(file) {
   return new Promise((resolve, reject) => {
@@ -95,6 +96,7 @@ export default function Home() {
   const [pro, setPro] = useState(false);
   const [until, setUntil] = useState(null);
   const outRef = useRef(null);
+  const taRef = useRef(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
@@ -127,6 +129,16 @@ export default function Home() {
     setError("");
     const { error: e } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
     if (e) setError(e.message);
+  }
+
+  function insertSym(s) {
+    const el = taRef.current;
+    const start = el && el.selectionStart != null ? el.selectionStart : q.length;
+    const end = el && el.selectionEnd != null ? el.selectionEnd : q.length;
+    setQ(q.slice(0, start) + s + q.slice(end));
+    setTimeout(() => {
+      if (el) { el.focus(); el.setSelectionRange(start + s.length, start + s.length); }
+    }, 0);
   }
 
   async function pickImage(e) {
@@ -180,7 +192,8 @@ export default function Home() {
     } catch (e) { setError(e.message); setPaying(false); }
   }
 
-    const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
+  const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
+
   if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
   if (!session) {
@@ -268,7 +281,10 @@ export default function Home() {
           </div>
           <div className="group" style={{ marginBottom: 0 }}>
             <label className="label" htmlFor="q">Your doubt</label>
-            <textarea id="q" className="ask" value={q} onChange={e => setQ(e.target.value)} placeholder="Type your question here, or add a photo of it" />
+            <textarea id="q" ref={taRef} className="ask" value={q} onChange={e => setQ(e.target.value)} placeholder="Type your question here, or add a photo of it" />
+            <div className="symbols" role="group" aria-label="Maths symbols">
+              {SYMBOLS.map(s => <button key={s} type="button" className="sym" onClick={() => insertSym(s)}>{s}</button>)}
+            </div>
           </div>
 
           <div className="actions">
