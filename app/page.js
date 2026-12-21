@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./lib/supabase";
 import logo from "./logo.png";
+import { Mic, Install } from "./Extras";
 import { useAccount, ProfileForm, SetupCard, isComplete, readSaved, writeSaved, LOCK_NOTE, profileText } from "./Account";
 import { priceFor, planKey, planLabel, shortLabel, subjectsFor, SUBJECT_COLORS, rupees } from "./lib/boards";
 
@@ -191,7 +192,7 @@ export default function Home() {
     } catch (e) { setError(e.message); setPaying(false); }
   }
 
-  const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>;
+  const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a><Install /></p>;
 
   if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
@@ -307,6 +308,7 @@ export default function Home() {
           </div>
 
           <div className="actions">
+            <Mic lang={lang} onText={t => setQ(v => (v ? v + " " : "") + t)} />
             <label className="btn" style={{ cursor: "pointer" }}>
               <CameraIcon /> Add photo
               <input type="file" accept="image/*" onChange={pickImage} style={{ display: "none" }} />
