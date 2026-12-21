@@ -62,6 +62,7 @@ function Answer({ text }) {
   return (
     <section className="answer" aria-live="polite">
       <header>Here is how to solve it</header>
+          <div style={{ padding: "12px 16px 0" }}><Listen text={text} /></div>
       <div className="body">
         {lines.map((l, i) => {
           const m = l.match(/^(\d+)[.)]\s+(.*)$/);
@@ -159,7 +160,7 @@ export default function Home() {
       const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ subject, lang, q, image }) });
       const d = await r.json();
       if (!r.ok) { if (r.status === 429) setLeft(0); throw new Error(d.error || "Something went wrong. Try again."); }
-      setAnswer(d.answer); setLeft(d.left);
+      setAnswer(d.answer); setLeft(d.left); track(session, { kind: "doubt", subject });
     } catch (e) { setError(e.message); }
     setLoading(false);
   }
@@ -254,6 +255,7 @@ export default function Home() {
       <span className="brand"><Mascot /><span className="wordmark">Gyaan<i>Dost</i></span></span>
       <div className="who">
         {acc && acc.setup && <a className="linkbtn" href="/study">Study</a>}
+        {acc && acc.setup && <a className="linkbtn" href="/progress">Progress</a>}
         {proKey && <span className="badge">Pro · {shortLabel(proKey)}</span>}
         <span className="avatar" aria-hidden="true">{name.charAt(0)}</span>
         <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button>
