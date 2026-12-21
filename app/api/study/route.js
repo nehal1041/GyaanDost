@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { FREE_LIMIT, getBoard } from "../../lib/boards";
+import { planFor } from "../../lib/plan";
+
+export const maxDuration = 60;
+
+const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const TEXT_MODEL = process.env.TEXT_MODEL || "openai/gpt-oss-120b";
+
+const LANG_RULE = {
+  Gujarati: "Write all the text values in Gujarati (ગુજરાતી) script only. No Hindi or English translations.",
+  Hindi: "Write all the text values in Hindi (Devanagari script) only. No Gujarati or English translations.",
+  English: "Write all the text values in simple English only.",
+};
+
+const TASKS = {
+  quiz: `Make exactly 6 multiple-choice questions from the student's notes. Use only facts that are in the notes. Return JSON: {"items":[{"q":"question","options":["a","b","c","d"],"answer":0,"why":"one short sentence"}]}. "options" must have exactly 4 short strings with no A/B/C/D labels. "answer" is the index 0 to 3 of the correct option. Spread the correct answers across different positions.`,
+  cards: `Make exactly 10 flashcards from the student's notes. Use only facts that are in the notes. Return JSON: {"items":[{"front":"a short question or term","back":"the answer in at most 2 short sentences"}]}.`,
+  exam: `Make exactly 5 exam-style questions on the given topic, like a board paper: two questions of 1 mark, two of 2 marks and one of 4 marks. Return JSON: {"items":[{"q":"question","marks":1,"answer":"model answer written the way a student should write it in the exam, step by step, at most 6 short lines separated by \\n"}]}.`,
+};
+
+function cleanText(s) {
+  return String(s == null ? "" : s)
+    .replace(/\*\*/g, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
+    .trim();
+}
+
+function parseJson(raw) {
+  const s = raw.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
+}
+
+function normalize(mode, data) {
+  const arr = data && Array.isArray(data.items) ? data.items : [];
+  if (mode === "quiz") {
+    return arr
+      .filter(i => i && i.q && Array.isArray(i.options) && i.options.length === 4 && Number.isInteger(i.answer) && i.answer >= 0 && i.answer <= 3)
+      .map(i => ({ q: cleanText(i.q), options: i.options.map(cleanText), answer: i.answer, why: cleanText(i.why) }));
+  }
+  if (mode === "cards") {
+    return arr.filter(i => i && i.front && i.back).map(i => ({ front: cleanText(i.front), back: cleanText(i.back) }));
+  }
+  return arr.filter(i => i && i.q && i.answer).map(i => ({ q: cleanText(i.q), marks: Number(i.marks) || 1, answer: cleanText(i.answer) }));
+}
+
+export async function POST(req) {
+  const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
+  if (!token) return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+  const { data: u } = await admin.auth.getUser(token);
+  const user = u && u.user;
+  if (!user) return NextResponse.json({ error: "Your login expired. Please sign in again." }, { status: 401 });
+
+  const { mode, cls, subject, lang, notes, board: boardId } = await req.json();
+  const board = getBoard(boardId);
+  if (!TASKS[mode]) return NextResponse.json({ error: "Unknown study tool." }, { status: 400 });
+  const input = String(notes || "").trim();
+  if (mode === "exam" ? input.length < 3 : input.length < 40) {
+    return NextResponse.json({ error: mode === "exam" ? "Type a chapter or topic first." : "Paste a few lines of notes first (at least 40 characters)." }, { status: 400 });
+  }
+  if (input.length > (mode === "exam" ? 300 : 4000)) {
+    return NextResponse.json({ error: mode === "exam" ? "Topic is too long." : "Notes are too long. Paste up to about 4000 characters." }, { status: 400 });
+  }
+  if (!process.env.GROQ_API_KEY) return NextResponse.json({ error: "Server is missing GROQ_API_KEY." }, { status: 500 });
+
+  const { pro, limit } = await planFor(admin, user.id, board.id);
+
+  const { data: used, error: uerr } = await admin.rpc("use_question", { p_user: user.id, p_limit: limit });
+  if (uerr) return NextResponse.json({ error: "Limit check failed: " + uerr.message }, { status: 500 });
+  if (used === -1) return NextResponse.json({ error: pro ? "Daily limit reached. Come back tomorrow." : "You've used today's " + FREE_LIMIT + " free tries. Come back tomorrow, or upgrade from the Ask a doubt page." }, { status: 429 });
+
+  const L = LANG_RULE[lang] ? lang : "English";
+  const system = `You are GyaanDost, a study helper for Class ${cls} students following the ${board.syllabus}. Subject: ${subject}.
+${LANG_RULE[L]} The JSON keys must stay exactly in English as shown. Use plain text in the values: no markdown, no ** or ### symbols, no LaTeX. Write maths like 2x + 6 = 14. Reply with ONLY the JSON object and nothing else.
+TASK: ${TASKS[mode]}`;
+  const userMsg = mode === "exam" ? "Topic: " + input : "Notes:\n" + input;
+
+  async function fail(msg) {
+    await admin.rpc("refund_question", { p_user: user.id });
+    return NextResponse.json({ error: msg }, { status: 502 });
+  }
+
+  try {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
+      body: JSON.stringify({ model: TEXT_MODEL, temperature: 0.3, max_tokens: 4000, messages: [{ role: "system", content: system }, { role: "user", content: userMsg }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) return fail("AI error: " + (d.error?.message || r.status));
+    const items = normalize(mode, parseJson(d.choices?.[0]?.message?.content || ""));
+    if (items.length < (mode === "exam" ? 3 : mode === "quiz" ? 3 : 4)) return fail("Could not make this one. Please try again.");
+    return NextResponse.json({ items, left: Math.max(0, limit - used) });
+  } catch {
+    return fail("Could not reach the AI service.");
+  }
+}
