@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getBoard } from "../../lib/boards";
-import { planFor } from "../../lib/plan";
+import { loadAccount } from "../../lib/plan";
 
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
@@ -12,12 +11,14 @@ export async function GET(req) {
   const user = u && u.user;
   if (!user) return NextResponse.json({ error: "Your login expired. Please sign in again." }, { status: 401 });
 
-  const board = getBoard(new URL(req.url).searchParams.get("board"));
-  const plan = await planFor(admin, user.id, board.id);
+  const acct = await loadAccount(admin, user.id);
 
   const day = new Date().toISOString().slice(0, 10);
   const { data: rows } = await admin.from("usage").select("*").eq("user_id", user.id).eq("day", day);
   const used = rows && rows[0] ? Number(rows[0].count) || 0 : 0;
 
-  return NextResponse.json({ pro: plan.pro, proBoard: plan.proBoard, until: plan.until, left: Math.max(0, plan.limit - used) });
+  return NextResponse.json({
+    setup: acct.setup, board: acct.board || null, cls: acct.cls || null, stream: acct.stream || null,
+    pro: acct.pro, proKey: acct.proKey, until: acct.until, left: Math.max(0, acct.limit - used),
+  });
 }
