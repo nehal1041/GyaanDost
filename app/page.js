@@ -278,7 +278,7 @@ export default function Home() {
 
       <section className="hero bandhani">
         <div className="say">
-          <h1>નમસ્તે, {name}! What are you stuck on?</h1>
+          <h1>Hello Friend, how can I help you?</h1>
           <p>Pick your subject, then ask.</p>
           <span className="pill">{profileText(acc)}</span>
         </div>
