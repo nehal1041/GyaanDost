@@ -63,6 +63,7 @@ function Answer({ text }) {
     <section className="answer" aria-live="polite">
       <header>Here is how to solve it</header>
           <div style={{ padding: "12px 16px 0" }}><Listen text={text} /></div>
+  <p className="aiwarn">AI can sometimes be wrong. Please check important answers with your textbook or teacher.</p>
       <div className="body">
         {lines.map((l, i) => {
           const m = l.match(/^(\d+)[.)]\s+(.*)$/);
