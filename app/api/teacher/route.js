@@ -44,7 +44,7 @@ export async function GET(req) {
 
   const cl = await ownClass(t.user.id, id);
   if (!cl) return NextResponse.json({ error: "Class not found." }, { status: 404 });
-  const { data: mem } = await admin.from("class_members").select("user_id,joined_at").eq("class_id", cl.id);
+  const { data: mem } = await admin.from("class_members").select("user_id,joined_at,student_name").eq("class_id", cl.id);
   const members = mem || [];
   const ids = members.map(m => m.user_id);
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -66,7 +66,7 @@ export async function GET(req) {
   const students = members.map((m, i) => {
     const p = pmap[m.user_id] || {};
     return {
-      id: m.user_id,
+            name: m.student_name || "",
       email: emails[i],
       board: p.board || null, cls: p.cls || null, stream: p.stream || null,
       joined: m.joined_at,
