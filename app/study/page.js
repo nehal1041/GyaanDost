@@ -222,6 +222,7 @@ export default function Study() {
               {(result.mode === "quiz" || result.mode === "gujcet") && <Quiz items={result.items} onDone={(sc, tot) => track(session, { kind: "score", subject: result.subject, score: sc, total: tot })} />}
               {result.mode === "cards" && <Cards items={result.items} />}
               {(result.mode === "exam" || result.mode === "paper") && <Exam items={result.items} paper={result.mode === "paper"} board={acc.board} />}
+                              <p className="aiwarn">AI can sometimes be wrong. Please check important answers with your textbook or teacher.</p>
             </div>
           ) : (
             <div className="empty">
