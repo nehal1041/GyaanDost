@@ -161,7 +161,7 @@ export default function Home() {
       const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ subject, lang, q, image }) });
       const d = await r.json();
       if (!r.ok) { if (r.status === 429) setLeft(0); throw new Error(d.error || "Something went wrong. Try again."); }
-      setAnswer(d.answer); setLeft(d.left); track(session, { kind: "doubt", subject });
+      setAnswer(d.answer); setLeft(d.left); track(session, { kind: "doubt", subject, q });
     } catch (e) { setError(e.message); }
     setLoading(false);
   }
@@ -196,7 +196,7 @@ export default function Home() {
     } catch (e) { setError(e.message); setPaying(false); }
   }
 
-  const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a><Install /></p>;
+  const footer = <p className="footer"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a><a href="/join">Join a class</a><Install /></p>;
 
   if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
 
