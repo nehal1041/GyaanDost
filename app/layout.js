@@ -1,4 +1,5 @@
 import "./globals.css";
+import BottomNav from "./Nav";
 
 export const metadata = {
   title: "GyaanDost - Class 8-12 doubt solver",
@@ -9,7 +10,10 @@ export const viewport = { width: "device-width", initialScale: 1, themeColor: "#
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <BottomNav />
+      </body>
     </html>
   );
 }
