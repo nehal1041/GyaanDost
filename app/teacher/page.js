@@ -163,7 +163,8 @@ export default function Teacher() {
               <div className="trow" key={st.id}>
                 <div className="thead">
                   <div>
-                    <b>{st.email}</b>
+                    <b>{st.name || st.email}</b>
+                    {st.name && <div className="sub">{st.email}</div>}
                     <div className="sub">{st.board && st.cls ? profileText({ setup: true, board: st.board, cls: st.cls, stream: st.stream }) : "Profile not set"}</div>
                   </div>
                   <span className={"tstate" + (st.last && Date.now() - new Date(st.last).getTime() < 7 * 86400000 ? " ok" : "")}>{ago(st.last)}</span>
