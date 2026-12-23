@@ -8,6 +8,7 @@ export default function Join() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
   const [code, setCode] = useState("");
+  const [fullName, setFullName] = useState("");
   const [classes, setClasses] = useState(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -16,7 +17,11 @@ export default function Join() {
 
   useEffect(() => {
     try { const c = new URLSearchParams(window.location.search).get("code"); if (c) setCode(c.toUpperCase().slice(0, 12)); } catch {}
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session); setReady(true);
+      const m = data.session && data.session.user && data.session.user.user_metadata;
+      if (m && (m.full_name || m.name)) setFullName(String(m.full_name || m.name).slice(0, 40));
+    });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -35,7 +40,7 @@ export default function Join() {
   async function join() {
     setErr(""); setMsg(""); setBusy(true);
     try {
-      const r = await fetch("/api/class", { method: "POST", headers: head, body: JSON.stringify({ code }) });
+      const r = await fetch("/api/class", { method: "POST", headers: head, body: JSON.stringify({ code, name: fullName }) });
       const d = await r.json();
       if (!r.ok) setErr(d.error || "Could not join.");
       else { setMsg("You joined " + d.name + "."); setCode(""); load(); }
@@ -73,15 +78,17 @@ export default function Join() {
       <section className="hero bandhani">
         <div className="say">
           <h1>Join your class</h1>
-          <p>Type the code your teacher gave you.</p>
+          <p>Type your name and the code your teacher gave you.</p>
         </div>
       </section>
 
       <div className="panel">
-        <label className="label" htmlFor="jc">Class code</label>
+        <label className="label" htmlFor="jn">Your full name</label>
+        <input id="jn" className="field" value={fullName} onChange={e => setFullName(e.target.value.slice(0, 40))} placeholder="Example: Riya Patel" autoComplete="name" />
+        <label className="label" htmlFor="jc" style={{ marginTop: 12 }}>Class code</label>
         <input id="jc" className="field" value={code} onChange={e => setCode(e.target.value.toUpperCase().slice(0, 12))} placeholder="Example: K7M2QX" autoCapitalize="characters" />
-        <p className="why">Your teacher will be able to see your progress (doubts asked, quiz scores, streak) and the doubts you type, from the day you join. They cannot see your photos or the answers. You can leave any time below.</p>
-        <div className="actions"><button className="btn primary" onClick={join} disabled={busy || code.length < 4}>{busy ? "Joining…" : "I agree, join class"}</button></div>
+        <p className="why">Your teacher will be able to see your name, your progress (doubts asked, quiz scores, streak) and the doubts you type, from the day you join. They cannot see your photos or the answers. You can leave any time below.</p>
+        <div className="actions"><button className="btn primary" onClick={join} disabled={busy || code.length < 4 || fullName.trim().length < 2}>{busy ? "Joining…" : "I agree, join class"}</button></div>
         {msg && <p className="note" role="status">{msg}</p>}
         {err && <p className="note err" role="alert">{err}</p>}
       </div>
