@@ -11,8 +11,12 @@ const LANGS = [["Gujarati", "ગુજરાતી"], ["Hindi", "हिन्द
 const TOOLS = [
   { id: "quiz", name: "Notes to quiz", hint: "Paste your notes. Get 6 questions to test yourself.", ph: "Paste your notes or a textbook paragraph here…", btn: "Make my quiz" },
   { id: "cards", name: "Flashcards", hint: "Paste your notes. Get 10 flip cards to revise fast.", ph: "Paste your notes or a textbook paragraph here…", btn: "Make my flashcards" },
-  { id: "exam", name: "Exam practice", hint: "Type a chapter. Get 5 board-style questions with model answers.", ph: "Example: Quadratic equations, or Chapter 4 Carbon and its compounds", btn: "Make my practice paper" },
+  { id: "exam", name: "Exam practice", hint: "Type a chapter. Get 5 board-style questions with model answers.", ph: "Example: Quadratic equations, or Chapter 4 Carbon and its compounds", btn: "Make my practice questions", topic: true },
+  { id: "paper", name: "Practice paper", hint: "Type a chapter. Get a 20-mark paper in board style, with model answers.", ph: "Example: Quadratic equations, or Chapter 4 Carbon and its compounds", btn: "Make my practice paper", topic: true },
+  { id: "gujcet", name: "GUJCET prep", hint: "Type a chapter. Get 10 GUJCET-style MCQs. For Class 11 and 12 Science.", ph: "Example: Current electricity, or Chemical bonding", btn: "Make my GUJCET test", topic: true, guj: true },
 ];
+const GUJ = ["Physics", "Chemistry", "Maths", "Biology"];
+const REAL = { GSEB: ["gseb.org", "https://www.gseb.org"], CBSE: ["cbseacademic.nic.in", "https://cbseacademic.nic.in"] };
 
 function Quiz({ items, onDone }) {
   const [picked, setPicked] = useState({});
@@ -63,18 +67,34 @@ function Cards({ items }) {
   );
 }
 
-function Exam({ items }) {
+function Exam({ items, paper, board }) {
   const [open, setOpen] = useState({});
+  const total = items.reduce((n, it) => n + it.marks, 0);
+  const real = REAL[board];
+  let last = "";
   return (
     <div className="study-list">
-      {items.map((it, i) => (
-        <div className="qcard" key={i}>
-          <p className="qtext"><span className="num">{i + 1}</span>{it.q}<span className="marks">{it.marks} {it.marks === 1 ? "mark" : "marks"}</span></p>
-          <button className="btn flat small" onClick={() => setOpen({ ...open, [i]: !open[i] })}>{open[i] ? "Hide model answer" : "Show model answer"}</button>
-          {open[i] && <div className="model">{it.answer.split("\n").map((l, k) => <p key={k}>{l}</p>)}</div>}
-        </div>
-      ))}
+      {paper && <p className="why" style={{ margin: 0 }}>Practice paper in board style, {total} marks. Made by GyaanDost for practice. It is not an actual past paper.</p>}
+      {items.map((it, i) => {
+        const head = paper && it.section && it.section !== last ? it.section : null;
+        if (it.section) last = it.section;
+        return (
+          <div key={i}>
+            {head && <h3 className="sect">{head}</h3>}
+            <div className="qcard">
+              <p className="qtext"><span className="num">{i + 1}</span>{it.q}<span className="marks">{it.marks} {it.marks === 1 ? "mark" : "marks"}</span></p>
+              <button className="btn flat small" onClick={() => setOpen({ ...open, [i]: !open[i] })}>{open[i] ? "Hide model answer" : "Show model answer"}</button>
+              {open[i] && <div className="model">{it.answer.split("\n").map((l, k) => <p key={k}>{l}</p>)}</div>}
+            </div>
+          </div>
+        );
+      })}
       <p className="why">Try writing your own answer first, then compare.</p>
+      {paper && (
+        <p className="why">
+          Want real sample or past papers? {real ? <>Download them free from <a href={real[1]} target="_blank" rel="noopener noreferrer">{real[0]}</a>.</> : "Download them free from your board's official website."}
+        </p>
+      )}
     </div>
   );
 }
@@ -107,6 +127,9 @@ export default function Study() {
   }, [loading, result]);
 
   const T = TOOLS.find(t => t.id === tool);
+  const gujOk = !!(acc && acc.setup && Number(acc.cls) >= 11 && acc.stream === "SCI");
+  const chipSubjects = tool === "gujcet" ? subjects.filter(s => GUJ.includes(s)) : subjects;
+  const maxLen = T.topic ? 300 : 4000;
 
   async function make() {
     setError("");
@@ -116,7 +139,7 @@ export default function Study() {
       const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ mode: tool, subject, lang, notes: text }) });
       const d = await r.json();
       if (!r.ok) setError(d.error || "Something went wrong.");
-      else { setResult({ mode: tool, subject, items: d.items, key: Date.now() }); setLeft(d.left); track(session, { kind: tool, subject }); }
+      else { setResult({ mode: tool, subject, items: d.items, key: Date.now() }); setLeft(d.left); track(session, { kind: tool === "paper" ? "exam" : tool === "gujcet" ? "quiz" : tool, subject }); }
     } catch { setError("Could not reach the server. Check your internet and try again."); }
     setLoading(false);
   }
@@ -161,14 +184,14 @@ export default function Study() {
           <div className="group">
             <span className="label" id="tl">What do you want to make?</span>
             <div className="seg tools" role="group" aria-labelledby="tl">
-              {TOOLS.map(t => <button key={t.id} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); setResult(null); setError(""); }}>{t.name}</button>)}
+              {TOOLS.filter(t => !t.guj || gujOk).map(t => <button key={t.id} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); if (t.guj && !GUJ.includes(subject)) setSubject("Physics"); setResult(null); setError(""); }}>{t.name}</button>)}
             </div>
             <p className="sub" style={{ margin: "8px 0 0" }}>{T.hint}</p>
           </div>
           <div className="group">
             <span className="label" id="sb">Subject</span>
             <div className="chips" role="group" aria-labelledby="sb">
-              {subjects.map((s, i) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": SUBJECT_COLORS[i % SUBJECT_COLORS.length] }}>{s}</button>)}
+              {chipSubjects.map((s, i) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} style={{ "--c": SUBJECT_COLORS[i % SUBJECT_COLORS.length] }}>{s}</button>)}
             </div>
           </div>
           <div className="group">
@@ -178,12 +201,12 @@ export default function Study() {
             </div>
           </div>
           <div className="group">
-            <label className="label" htmlFor="notes">{tool === "exam" ? "Chapter or topic" : "Your notes"}</label>
-            <textarea id="notes" className="field area" rows={tool === "exam" ? 2 : 8} maxLength={tool === "exam" ? 300 : 4000} value={text} onChange={e => setText(e.target.value)} placeholder={T.ph} />
-            {tool !== "exam" && <p className="sub" style={{ margin: "4px 0 0", fontSize: ".9rem" }}>{text.length} / 4000 letters</p>}
+            <label className="label" htmlFor="notes">{T.topic ? "Chapter or topic" : "Your notes"}</label>
+            <textarea id="notes" className="field area" rows={T.topic ? 2 : 8} maxLength={maxLen} value={text} onChange={e => setText(e.target.value)} placeholder={T.ph} />
+            {!T.topic && <p className="sub" style={{ margin: "4px 0 0", fontSize: ".9rem" }}>{text.length} / 4000 letters</p>}
           </div>
           <div className="actions">
-            <Mic lang={lang} onText={t => setText(v => ((v ? v + " " : "") + t).slice(0, tool === "exam" ? 300 : 4000))} />
+            <Mic lang={lang} onText={t => setText(v => ((v ? v + " " : "") + t).slice(0, maxLen))} />
             <button className="btn primary" onClick={make} disabled={loading}>{loading ? "Making it…" : T.btn}</button>
           </div>
           <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>Each one uses 1 of your daily doubts.{left !== null && " " + left + " left today."}</p>
@@ -196,9 +219,9 @@ export default function Study() {
           ) : result ? (
             <div className="panel" key={result.key}>
               <h2 style={{ margin: "0 0 12px", fontFamily: "var(--display)", fontWeight: 800 }}>{TOOLS.find(t => t.id === result.mode).name}</h2>
-              {result.mode === "quiz" && <Quiz items={result.items} onDone={(sc, tot) => track(session, { kind: "score", subject: result.subject, score: sc, total: tot })} />}
+              {(result.mode === "quiz" || result.mode === "gujcet") && <Quiz items={result.items} onDone={(sc, tot) => track(session, { kind: "score", subject: result.subject, score: sc, total: tot })} />}
               {result.mode === "cards" && <Cards items={result.items} />}
-              {result.mode === "exam" && <Exam items={result.items} />}
+              {(result.mode === "exam" || result.mode === "paper") && <Exam items={result.items} paper={result.mode === "paper"} board={acc.board} />}
             </div>
           ) : (
             <div className="empty">
