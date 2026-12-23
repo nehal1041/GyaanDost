@@ -42,5 +42,14 @@ export async function POST(req) {
   }
   const { error } = await admin.from("progress").insert(row);
   if (error) return NextResponse.json({ error: "Could not save." }, { status: 500 });
+
+  // Only students who joined a teacher's class have their doubt text kept, so that teacher can read it.
+  if (b.kind === "doubt") {
+    const { data: m } = await admin.from("class_members").select("class_id").eq("user_id", user.id).limit(1);
+    if (m && m.length) {
+      const text = String(b.q || "").replace(/\s+/g, " ").trim().slice(0, 300) || "[photo question]";
+      await admin.from("doubts").insert({ user_id: user.id, subject: b.subject, question: text });
+    }
+  }
   return NextResponse.json({ ok: true });
 }
