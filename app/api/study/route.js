@@ -17,6 +17,8 @@ const LANG_RULE = {
 const TASKS = {
   quiz: `Make exactly 6 multiple-choice questions from the student's notes. Use only facts that are in the notes. Return JSON: {"items":[{"q":"question","options":["a","b","c","d"],"answer":0,"why":"one short sentence"}]}. "options" must have exactly 4 short strings with no A/B/C/D labels. "answer" is the index 0 to 3 of the correct option. Spread the correct answers across different positions.`,
   cards: `Make exactly 10 flashcards from the student's notes. Use only facts that are in the notes. Return JSON: {"items":[{"front":"a short question or term","back":"the answer in at most 2 short sentences"}]}.`,
+  paper: `Make a 20-mark practice paper on the given topic in board-exam style: exactly 9 questions in 4 sections. Section A: 4 multiple-choice questions of 1 mark each (write the 4 options inside the question text as (a) (b) (c) (d), each on a new line separated by \\n). Section B: 2 questions of 2 marks each. Section C: 2 questions of 3 marks each. Section D: 1 question of 6 marks. Return JSON: {"items":[{"section":"Section A","q":"question","marks":1,"answer":"model answer written step by step, at most 8 short lines separated by \\n. For a multiple-choice question give the correct option letter and its text."}]}. Keep the sections in order A, B, C, D.`,
+  gujcet: `Make exactly 10 multiple-choice questions in the style of GUJCET (the Gujarat Common Entrance Test for engineering and pharmacy) on the given topic, from the Class 11 and 12 syllabus. Mix concept questions and short numerical questions. Return JSON: {"items":[{"q":"question","options":["a","b","c","d"],"answer":0,"why":"one short sentence explaining the answer"}]}. "options" must have exactly 4 short strings with no A/B/C/D labels. "answer" is the index 0 to 3 of the correct option. Spread the correct answers across different positions.`,
   exam: `Make exactly 5 exam-style questions on the given topic, like a board paper: two questions of 1 mark, two of 2 marks and one of 4 marks. Return JSON: {"items":[{"q":"question","marks":1,"answer":"model answer written the way a student should write it in the exam, step by step, at most 6 short lines separated by \\n"}]}.`,
 };
 
@@ -37,7 +39,10 @@ function parseJson(raw) {
 
 function normalize(mode, data) {
   const arr = data && Array.isArray(data.items) ? data.items : [];
-  if (mode === "quiz") {
+  if (mode === "paper") {
+    return arr.filter(i => i && i.q && i.answer).map(i => ({ section: cleanText(i.section), q: cleanText(i.q), marks: Number(i.marks) || 1, answer: cleanText(i.answer) }));
+  }
+  if (mode === "quiz" || mode === "gujcet") {
     return arr
       .filter(i => i && i.q && Array.isArray(i.options) && i.options.length === 4 && Number.isInteger(i.answer) && i.answer >= 0 && i.answer <= 3)
       .map(i => ({ q: cleanText(i.q), options: i.options.map(cleanText), answer: i.answer, why: cleanText(i.why) }));
@@ -64,12 +69,17 @@ export async function POST(req) {
   const { mode, subject, lang, notes } = await req.json();
   if (!subjectsFor(acct.cls, acct.stream).includes(subject)) return NextResponse.json({ error: "This subject is not part of your class." }, { status: 400 });
   if (!TASKS[mode]) return NextResponse.json({ error: "Unknown study tool." }, { status: 400 });
-  const input = String(notes || "").trim();
-  if (mode === "exam" ? input.length < 3 : input.length < 40) {
-    return NextResponse.json({ error: mode === "exam" ? "Type a chapter or topic first." : "Paste a few lines of notes first (at least 40 characters)." }, { status: 400 });
+  if (mode === "gujcet") {
+    if (!(Number(acct.cls) >= 11 && acct.stream === "SCI")) return NextResponse.json({ error: "GUJCET prep is for Class 11 and 12 Science students." }, { status: 400 });
+    if (!["Physics", "Chemistry", "Maths", "Biology"].includes(subject)) return NextResponse.json({ error: "GUJCET covers Physics, Chemistry, Maths and Biology." }, { status: 400 });
   }
-  if (input.length > (mode === "exam" ? 300 : 4000)) {
-    return NextResponse.json({ error: mode === "exam" ? "Topic is too long." : "Notes are too long. Paste up to about 4000 characters." }, { status: 400 });
+  const isTopic = mode === "exam" || mode === "paper" || mode === "gujcet";
+  const input = String(notes || "").trim();
+  if (isTopic ? input.length < 3 : input.length < 40) {
+    return NextResponse.json({ error: isTopic ? "Type a chapter or topic first." : "Paste a few lines of notes first (at least 40 characters)." }, { status: 400 });
+  }
+  if (input.length > (isTopic ? 300 : 4000)) {
+    return NextResponse.json({ error: isTopic ? "Topic is too long." : "Notes are too long. Paste up to about 4000 characters." }, { status: 400 });
   }
   if (!process.env.GROQ_API_KEY) return NextResponse.json({ error: "Server is missing GROQ_API_KEY." }, { status: 500 });
 
@@ -83,7 +93,7 @@ export async function POST(req) {
   const system = `You are GyaanDost, a study helper for ${level} students following the ${board.syllabus}. Subject: ${subject}.
 ${LANG_RULE[L]} The JSON keys must stay exactly in English as shown. Use plain text in the values: no markdown, no ** or ### symbols, no LaTeX. Write maths like 2x + 6 = 14. Reply with ONLY the JSON object and nothing else.
 TASK: ${TASKS[mode]}`;
-  const userMsg = mode === "exam" ? "Topic: " + input : "Notes:\n" + input;
+  const userMsg = isTopic ? "Topic: " + input : "Notes:\n" + input;
 
   async function fail(msg) {
     await admin.rpc("refund_question", { p_user: user.id });
@@ -94,12 +104,12 @@ TASK: ${TASKS[mode]}`;
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model: TEXT_MODEL, temperature: 0.3, max_tokens: 4000, messages: [{ role: "system", content: system }, { role: "user", content: userMsg }] }),
+      body: JSON.stringify({ model: TEXT_MODEL, temperature: 0.3, max_tokens: mode === "paper" ? 5000 : 4000, messages: [{ role: "system", content: system }, { role: "user", content: userMsg }] }),
     });
     const d = await r.json();
     if (!r.ok) return fail("AI error: " + (d.error?.message || r.status));
     const items = normalize(mode, parseJson(d.choices?.[0]?.message?.content || ""));
-    if (items.length < (mode === "exam" ? 3 : mode === "quiz" ? 3 : 4)) return fail("Could not make this one. Please try again.");
+    if (items.length < (mode === "exam" ? 3 : mode === "quiz" ? 3 : mode === "paper" || mode === "gujcet" ? 5 : 4)) return fail("Could not make this one. Please try again.");
     return NextResponse.json({ items, left: Math.max(0, limit - used) });
   } catch {
     return fail("Could not reach the AI service.");
