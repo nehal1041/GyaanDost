@@ -315,3 +315,18 @@ select.sel{border:2px solid #dfe3fb;border-radius:16px;background:#f9faff;box-sh
 .panel .actions>.micwrap .btn{width:100%}
 .btn{white-space:nowrap}
 .aiwarn{margin:10px 16px 14px;padding:8px 12px;border-radius:10px;background:#fff7dc;color:#6b4a00;font-size:.85rem;line-height:1.4}
+/* Teacher dashboard and join page */
+.crow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:2px solid #dfe3fb}
+.classcard{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-top:2px solid #dfe3fb}
+.classcard.on{background:#f4f6ff;border-radius:12px;padding:12px}
+.tcode{font-family:var(--display);font-weight:800;font-size:1.4rem;letter-spacing:.18em;color:#20278f;background:#f7b302;border-radius:10px;padding:6px 12px}
+.cbtns{display:flex;flex-wrap:wrap;gap:8px}
+.trow{padding:14px 0;border-top:2px solid #dfe3fb}
+.thead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.tstate{font-size:.85rem;font-weight:700;color:#4b5188;background:#f4f6ff;border-radius:999px;padding:4px 10px}
+.tstate.ok{background:#d7f5ef;color:#007563}
+.tmini{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0;color:#4b5188;font-size:.95rem}
+.tmini b{color:#171c79}
+.tweak{margin:0 0 8px;color:#a14a00;font-weight:700;font-size:.92rem}
+.dq{margin-top:10px;padding:10px 12px;background:#f4f6ff;border-radius:12px}
+.dq p{margin:0 0 10px;font-size:.95rem;line-height:1.45;word-break:break-word}
