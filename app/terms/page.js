@@ -4,7 +4,7 @@ export default function Terms() {
   return (
     <main>
       <h1><span>Terms of Service</span></h1>
-      <p className="sub">Last updated: 21 December 2026</p>
+      <p className="sub">Last updated: 23 December 2026</p>
 
       <p>By using GyaanDost (gyaandost.in) you agree to these terms.</p>
 
@@ -20,7 +20,7 @@ export default function Terms() {
       <h2>Accounts</h2>
       <p>Keep your login private. If you are under 18, use GyaanDost with a parent or guardian. You are responsible for what you ask under your account.</p>
 
-      <h2>The free plan has a daily limit, you're replacing that exact paragraph, so the section ends up with only one</h2>
+      <h2>Paid plans</h2>
       <p>The free plan has a daily limit on questions. A Pro pass is a one-time payment for 30 days of higher daily limits. It is valid for the board and class level chosen on your account, and it does not renew automatically. The price is shown before you pay. See our Refund Policy for details.</p>
 
       <h2>Changes</h2>
