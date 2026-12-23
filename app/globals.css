@@ -314,3 +314,4 @@ select.sel{border:2px solid #dfe3fb;border-radius:16px;background:#f9faff;box-sh
 .panel .actions>.btn,.panel .actions>.micwrap{flex:1 1 140px}
 .panel .actions>.micwrap .btn{width:100%}
 .btn{white-space:nowrap}
+.aiwarn{margin:10px 16px 14px;padding:8px 12px;border-radius:10px;background:#fff7dc;color:#6b4a00;font-size:.85rem;line-height:1.4}
