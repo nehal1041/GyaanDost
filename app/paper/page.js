@@ -28,6 +28,31 @@ function resizePage(file) {
   });
 }
 
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+
+// Turns each page of a PDF into a photo-like image, inside the student's browser.
+async function pdfToImages(file, room) {
+  const lib = await import(/* webpackIgnore: true */ PDFJS + "pdf.min.mjs");
+  lib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+  const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  if (doc.numPages > room) throw new Error("This PDF has " + doc.numPages + " pages. You can add " + room + " more page" + (room === 1 ? "" : "s") + " (up to 8 in all).");
+  const out = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const v1 = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(3, 1800 / Math.max(v1.width, v1.height)) });
+    const c = document.createElement("canvas");
+    c.width = Math.round(viewport.width);
+    c.height = Math.round(viewport.height);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    out.push(c.toDataURL("image/jpeg", 0.85));
+  }
+  return out;
+}
+
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 export default function Paper() {
@@ -35,7 +60,7 @@ export default function Paper() {
   const [ready, setReady] = useState(false);
   const [subject, setSubject] = useState("");
   const [lang, setLang] = useState("English");
-  const [pages, setPages] = useState([]);
+  const [pages, setPages] = useState([]); // data URLs
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -72,16 +97,24 @@ export default function Paper() {
     e.target.value = "";
     setError("");
     if (!files.length) return;
-    if (pages.length + files.length > MAX_PAGES) { setError("You can add up to " + MAX_PAGES + " photos for one paper."); return; }
+    const hasPdf = files.some(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+    if (!hasPdf && pages.length + files.length > MAX_PAGES) { setError("You can add up to " + MAX_PAGES + " pages for one paper."); return; }
+    setStatus(hasPdf ? "Opening your PDF…" : "");
     try {
       const out = [];
-      for (const f of files) out.push(await resizePage(f));
+      for (const f of files) {
+        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) out.push(...(await pdfToImages(f, MAX_PAGES - pages.length - out.length)));
+        else out.push(await resizePage(f));
+        if (pages.length + out.length > MAX_PAGES) throw new Error("You can add up to " + MAX_PAGES + " pages for one paper.");
+      }
       setPages(p => [...p, ...out]);
-    } catch (err) { setError(err.message); }
+    } catch (err) { setError(err.message && err.message.startsWith("This PDF") || err.message && err.message.startsWith("You can add") ? err.message : "Could not open this file. Use clear JPG or PNG photos, or a PDF."); }
+    setStatus("");
   }
   const move = (i, d) => setPages(p => { const a = p.slice(); const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; });
 
   async function solveBatches(list, indexes) {
+    // Solves the given question indexes, 2 groups at a time.
     const groups = [];
     for (let i = 0; i < indexes.length; i += BATCH) groups.push(indexes.slice(i, i + BATCH));
     let next = 0, done = 0;
@@ -116,6 +149,7 @@ export default function Paper() {
       started = true;
       setLeft(s.left);
 
+      // Read the photos, 2 at a time, and keep them in page order.
       const read = new Array(pages.length);
       let next = 0, got = 0;
       async function reader() {
@@ -130,6 +164,7 @@ export default function Paper() {
       setStatus("Reading page 1 of " + pages.length + "…");
       await Promise.all([reader(), reader()]);
 
+      // Join the pages into one list. A part that continues from the last page joins the question before it.
       const list = [];
       let sec = "", marks = 0;
       for (const pg of read) {
@@ -231,7 +266,7 @@ export default function Paper() {
             </div>
           </div>
           <div className="group">
-            <span className="label">Photos of the paper ({pages.length} of {MAX_PAGES})</span>
+            <span className="label">Pages of the paper ({pages.length} of {MAX_PAGES})</span>
             {pages.length > 0 && (
               <div className="pgrid">
                 {pages.map((p, i) => (
@@ -250,10 +285,11 @@ export default function Paper() {
               </div>
             )}
             <label className="btn" style={{ cursor: busy || pages.length >= MAX_PAGES ? "not-allowed" : "pointer", opacity: busy || pages.length >= MAX_PAGES ? 0.5 : 1 }}>
-              + Add photos
-              <input type="file" accept="image/*" multiple disabled={busy || pages.length >= MAX_PAGES} onChange={addPhotos} style={{ display: "none" }} />
+              + Add photos or PDF
+              <input type="file" accept="image/*,application/pdf" multiple disabled={busy || pages.length >= MAX_PAGES} onChange={addPhotos} style={{ display: "none" }} />
             </label>
-            <p className="sub" style={{ margin: "8px 0 0", fontSize: ".92rem" }}>Take one clear, straight photo of each page, in order, in good light. Pencil marks and handwritten answers are ignored.</p>
+            {!busy && status && <p className="sub" style={{ margin: "8px 0 0", fontWeight: 600 }}>{status}</p>}
+            <p className="sub" style={{ margin: "8px 0 0", fontSize: ".92rem" }}>Add a clear, straight photo of each page in order, or one PDF of the paper (up to 8 pages). Pencil marks and handwritten answers are ignored.</p>
           </div>
           <div className="actions">
             <button className="btn primary" onClick={run} disabled={busy}>{busy ? "Working…" : "Solve full paper"}</button>
