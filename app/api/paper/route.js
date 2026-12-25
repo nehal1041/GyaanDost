@@ -24,6 +24,7 @@ function clean(s) {
     .replace(/\*\*/g, "")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
+    .replace(/\\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -38,13 +39,13 @@ function parseJson(raw) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Calls the AI. If Groq says "too many requests", wait the time it asks for and try again.
-async function groq(model, messages, maxTokens) {
+async function groq(model, messages, maxTokens, extra) {
   const t0 = Date.now();
   for (let attempt = 0; ; attempt++) {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxTokens, messages }),
+      body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxTokens, messages, ...(extra || {}) }),
     });
     const d = await r.json().catch(() => ({}));
     if (r.ok) return d.choices?.[0]?.message?.content || "";
@@ -61,6 +62,15 @@ async function groq(model, messages, maxTokens) {
     throw new Error("AI error");
   }
 }
+
+const ACC_RULES = `Accountancy rules to apply (these are standard):
+- Profit or loss on revaluation is shared by the old partners in their OLD profit-sharing ratio.
+- A new partner's premium for goodwill goes to the old partners in their SACRIFICING ratio. Gain or sacrifice = new share minus old share.
+- A debit balance of a partner's current account is shown on the ASSETS side of the balance sheet; a credit balance on the liabilities side.
+- A partner's capital and current account must agree with the question's instructions (fixed or fluctuating capital).
+- Cash flow statement (AS-3, indirect method): start from profit before tax; add non-cash and non-operating expenses (depreciation, goodwill written off, patents amortised, loss on sale of assets, interest paid); subtract non-operating incomes (interest received, dividend received, profit on sale of investments). Interest paid and dividends paid are FINANCING activities. Interest received, dividend received, sale or purchase of fixed assets and investments are INVESTING activities. A transfer to reserve is an appropriation, not an operating cash item.
+- To find a purchase of a fixed asset: closing balance = opening balance + purchases - depreciation - book value of assets sold, so purchases = closing - opening + depreciation + book value sold. Investing cash flow = sale proceeds - purchases.
+- Journal entries: write "Dr Account ₹amount" then "   To Account ₹amount" and a one-line narration. For dissolution use the Realisation Account, and partners' capital accounts for items taken over by partners.`;
 
 const busyReply = e => NextResponse.json({ error: "The AI is busy. Waiting a little…", wait: e.wait }, { status: 429 });
 
@@ -118,7 +128,9 @@ export async function POST(req) {
 Rules:
 - List every question on this page in order. "text" must hold the whole printed question: all parts, sub-questions, numbers, tables and, for multiple choice, the options (a) (b) (c) (d), each on a new line separated by \\n. Keep the language of the paper (Gujarati, Hindi or English) exactly as printed.
 - IGNORE everything handwritten or marked by hand: ticks, circles, crosses, underlines, pencil answers, scribbles, total marks written in a circle. Never copy a handwritten answer.
-- "no" is the printed question number. If the top of the page continues a question from the previous page, give that part as the first item with "no" set to "" (empty) and the continued text.
+- "no" is the printed question number. If the top of the page continues a question from the previous page (leftover lines, a table of figures, or option lines that appear before the first numbered question), give that part as the first item with "no" set to "" (empty) and write the table as plain lines, one row per line with columns separated by " | ". Never skip a table.
+- Write every table anywhere in a question as plain lines, one row per line, columns separated by " | ", keeping all numbers exactly.
+- Do not repeat the question number inside "text".
 - "section" is the section heading (for example "Section B") only if a heading is printed on this page above the question, otherwise "". Do not invent one.
 - "marks" is the marks for ONE question, from the heading above it (for example "(3 marks each)" means 3). If you cannot see a heading that tells the marks, use 0.
 - Skip instructions, notes, headers and footers. If a heading says "any four" or "any three", keep that in the "section" text, for example "Section C (any four)".
@@ -130,9 +142,9 @@ Plain text only, no markdown, no LaTeX.`;
       if (!d || !Array.isArray(d.questions)) return NextResponse.json({ error: "Could not read this page. Please retake the photo." }, { status: 502 });
       const questions = d.questions.filter(q => q && q.text).slice(0, 40).map(q => ({
         no: clean(q.no).slice(0, 8),
-        section: clean(q.section).slice(0, 80),
+        section: clean(q.section).slice(0, 140),
         marks: Math.min(20, Math.max(0, Number(q.marks) || 0)),
-        text: clean(q.text).slice(0, 1800),
+        text: clean(q.text).replace(/^\s*\d{1,3}\s*[).:]\s*/, "").slice(0, 3000),
       }));
       return NextResponse.json({ questions, readable: d.readable !== false });
     } catch (e) {
@@ -154,12 +166,17 @@ You are given a few questions from a real exam paper. Write model answers the wa
 ANSWER LANGUAGE: ${L}. ${LANG_RULE[L]}
 Length must match the marks: 1 mark: for multiple choice give the correct option letter and its text and nothing more; otherwise one line. 2 marks: 3 to 4 lines. 3 marks: 5 to 7 lines. 4 marks: 8 to 12 lines. 6 marks or more: a full answer of 12 to 18 lines. If marks is 0 (unknown), judge the length from the question.
 For maths, accounts and science, show every step, the proper format (journal entries, ledger or statement layout written as plain lines, formulas) and each calculation, then a clear final answer. If a question says "any N", still answer it.
-Use plain text only: no markdown, no ** or ###, no tables, no LaTeX. Separate lines with \\n.
+Use plain text only: no markdown, no ** or ###, no LaTeX. Write tables and statements as plain lines, columns separated by " | ". Separate lines with \\n.
+Be exact and honest: use ALL the figures given in the question and never invent figures or extra adjustments. Never force a balance sheet or a total to match. Check that your totals agree (debit equals credit, assets equal liabilities); if they do not, recheck your working. If they still do not agree, say clearly in the answer language: "The totals do not match here. Please check this answer with your teacher."
+${b.subject === "Accountancy" ? ACC_RULES : ""}
 If a question needs a figure, graph or table that is not in the text, or the text looks garbled, do not guess: say in the answer language that this question could not be read fully and the student should ask it separately with a clear photo. If you are not sure of a fact or a number, say so.
 Reply with JSON only: {"answers":[{"i":0,"answer":"..."}]} with one item for each question, using the question's "i".`;
-    const payload = qs.map((q, i) => ({ i, no: String(q.no || "").slice(0, 8), marks: Math.min(20, Math.max(0, Number(q.marks) || 0)), question: String(q.text || "").slice(0, 1800) }));
+    const payload = qs.map((q, i) => ({ i, no: String(q.no || "").slice(0, 8), marks: Math.min(20, Math.max(0, Number(q.marks) || 0)), question: String(q.text || "").slice(0, 3000) }));
     try {
-      const raw = await groq(TEXT_MODEL, [{ role: "system", content: system }, { role: "user", content: JSON.stringify(payload) + "\n\n(Reply in " + L + " only, as JSON.)" }], 6500);
+      const topMarks = Math.max(0, ...payload.map(q => q.marks));
+      const hard = topMarks >= 4 || (topMarks === 0 && payload.some(q => q.question.length > 600));
+      const extra = /gpt-oss/i.test(TEXT_MODEL) ? { reasoning_effort: hard ? "high" : topMarks >= 2 ? "medium" : "low" } : undefined;
+      const raw = await groq(TEXT_MODEL, [{ role: "system", content: system }, { role: "user", content: JSON.stringify(payload) + "\n\n(Reply in " + L + " only, as JSON.)" }], hard ? 9000 : 6500, extra);
       const d = parseJson(raw);
       const arr = d && Array.isArray(d.answers) ? d.answers : [];
       const out = {};
