@@ -53,6 +53,31 @@ async function pdfToImages(file, room) {
   return out;
 }
 
+const TIPS = [
+  "Read the whole paper once before you start writing. Spend the first few minutes planning your time.",
+  "Start with the questions you know best. It builds confidence and saves time.",
+  "Show every step in maths and accounts. Marks are given for the steps, not only the final answer.",
+  "For long answers, write short points under clear headings. The examiner can find your marks faster.",
+  "Underline the key words in each question before you answer it.",
+  "Write the question number clearly and leave a line between two answers.",
+  "Keep the last 10 minutes to check your numbers and question numbers.",
+  "If there is no negative marking, never leave a multiple choice question blank. Make your best guess.",
+  "Practise writing answers by hand with a timer. Speed comes from practice.",
+  "Sleep well and drink water the night before an exam. A rested mind remembers more.",
+  "Try writing your own answer first, then compare it with the model answer. That is how you learn the most.",
+];
+
+function Tips() {
+  const [i, setI] = useState(() => Math.floor(Math.random() * TIPS.length));
+  useEffect(() => { const t = setInterval(() => setI(n => (n + 1) % TIPS.length), 9000); return () => clearInterval(t); }, []);
+  return (
+    <div style={{ margin: "12px 0 0", padding: "12px 14px", borderRadius: 14, background: "#fff7dc", color: "#6b4a00", lineHeight: 1.45 }} aria-live="off">
+      <b style={{ display: "block", marginBottom: 2 }}>While you wait: exam tip</b>
+      {TIPS[i]}
+    </div>
+  );
+}
+
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 export default function Paper() {
@@ -92,7 +117,7 @@ export default function Paper() {
     for (let t = 0; ; t++) {
       try { return await api(body); }
       catch (e) {
-        if (e.wait && t < 8) { setStatus("The AI is busy. Waiting " + e.wait + " seconds…"); await wait(e.wait * 1000); continue; }
+        if (e.wait && t < 8) { setStatus("Still working on it. Please keep this page open…"); await wait(e.wait * 1000); continue; }
         if ((e.status && e.status < 500) || t >= 1) throw e;
         await wait(2500);
       }
@@ -311,6 +336,7 @@ export default function Paper() {
               <div className="noprint">
                 <h2 style={{ margin: "0 0 8px", fontFamily: "var(--display)", fontWeight: 800 }}>Answers: {subject}</h2>
                 {busy && <p className="working-line"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>{status}</p>}
+                {busy && <Tips />}
                 {!busy && <p className="sub" style={{ margin: "0 0 8px" }}>{solved} of {items.length} questions solved.</p>}
                 <div className="actions">
                   <button className="btn" onClick={copyAll} disabled={busy || !solved}>Copy all</button>
@@ -339,7 +365,10 @@ export default function Paper() {
               </div>
             </div>
           ) : busy ? (
-            <div className="panel working"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>{status || "Working…"}</div>
+            <>
+              <div className="panel working"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>{status || "Working…"}</div>
+              <Tips />
+            </>
           ) : (
             <div className="empty noprint">
               <img src={logo.src} alt="" height={56} style={{ width: "auto" }} />
