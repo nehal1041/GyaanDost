@@ -35,16 +35,34 @@ function parseJson(raw) {
   try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Calls the AI. If Groq says "too many requests", wait the time it asks for and try again.
 async function groq(model, messages, maxTokens) {
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-    body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxTokens, messages }),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d.error?.message || "AI error " + r.status);
-  return d.choices?.[0]?.message?.content || "";
+  const t0 = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
+      body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxTokens, messages }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) return d.choices?.[0]?.message?.content || "";
+    const msg = (d.error && d.error.message) || "";
+    if (r.status === 429) {
+      const m = msg.match(/try again in ([\d.]+)\s*(ms|s)/i);
+      const secs = Math.ceil(m ? parseFloat(m[1]) * (m[2].toLowerCase() === "ms" ? 0.001 : 1) : 10) + 1;
+      if (attempt < 2 && Date.now() - t0 + secs * 1000 < 35000) { await sleep(secs * 1000); continue; }
+      const e = new Error("busy");
+      e.wait = Math.min(Math.max(secs, 5), 60);
+      throw e;
+    }
+    console.error("paper AI error", r.status, msg.slice(0, 200));
+    throw new Error("AI error");
+  }
 }
+
+const busyReply = e => NextResponse.json({ error: "The AI is busy. Waiting a little…", wait: e.wait }, { status: 429 });
 
 export async function POST(req) {
   const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
@@ -68,7 +86,7 @@ export async function POST(req) {
     const { data: used, error: uerr } = await admin.rpc("use_question", { p_user: user.id, p_limit: acct.limit });
     if (uerr) return NextResponse.json({ error: "Limit check failed: " + uerr.message }, { status: 500 });
     if (used === -1) return NextResponse.json({ error: acct.pro ? "Daily limit reached. Come back tomorrow." : "You've used today's " + FREE_LIMIT + " free doubts. Come back tomorrow or upgrade." }, { status: 429 });
-    const calls = pages + Math.ceil(MAX_QUESTIONS / BATCH) * 2 + 4;
+    const calls = pages * 4 + Math.ceil(MAX_QUESTIONS / BATCH) * 3 + 8;
     const { data: job, error: jerr } = await admin.from("paper_jobs").insert({ user_id: user.id, calls_left: calls, expires_at: new Date(Date.now() + 40 * 60000).toISOString() }).select("id").single();
     if (jerr || !job) {
       await admin.rpc("refund_question", { p_user: user.id });
@@ -118,7 +136,8 @@ Plain text only, no markdown, no LaTeX.`;
       }));
       return NextResponse.json({ questions, readable: d.readable !== false });
     } catch (e) {
-      return NextResponse.json({ error: "Could not read this page. " + (e.message || "") }, { status: 502 });
+      if (e.wait) return busyReply(e);
+      return NextResponse.json({ error: "Could not read this page. Please try again." }, { status: 502 });
     }
   }
 
@@ -153,7 +172,8 @@ Reply with JSON only: {"answers":[{"i":0,"answer":"..."}]} with one item for eac
       await admin.from("paper_jobs").update({ answered: 1 }).eq("id", jobId).eq("user_id", user.id);
       return NextResponse.json({ answers: out });
     } catch (e) {
-      return NextResponse.json({ error: "AI error. " + (e.message || "") }, { status: 502 });
+      if (e.wait) return busyReply(e);
+      return NextResponse.json({ error: "Could not solve these questions. Please try again." }, { status: 502 });
     }
   }
 
