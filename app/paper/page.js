@@ -276,7 +276,7 @@ export default function Paper() {
   const topbar = (
     <div className="topbar noprint">
       {brand}
-      <div className="who"><a className="linkbtn" href="/">Ask a doubt</a><a className="linkbtn" href="/study">Study</a></div>
+      <div className="who"><a className="linkbtn" href="/">Home</a><a className="linkbtn" href="/study">Study</a></div>
     </div>
   );
   if (!acc) return <div className="shell">{topbar}<p className="sub" style={{ paddingTop: 16 }}>Loading…</p></div>;
@@ -289,6 +289,7 @@ export default function Paper() {
   return (
     <div className="shell">
       {topbar}
+      <a className="btn noprint" href="/" style={{ display: "inline-flex", margin: "0 0 12px" }}>← Back to home</a>
       <section className="hero bandhani noprint">
         <div className="say">
           <h1>Solve a full exam paper</h1>
