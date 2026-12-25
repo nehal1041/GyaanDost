@@ -84,12 +84,19 @@ export default function Paper() {
   async function api(body) {
     const r = await fetch("/api/paper", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(d.error || "Something went wrong."); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(d.error || "Something went wrong."); e.status = r.status; e.wait = d.wait || 0; throw e; }
     return d;
   }
+  // Tries again if the AI says it is busy (it asks us to wait a few seconds) or on a server hiccup.
   async function withRetry(body) {
-    try { return await api(body); }
-    catch (e) { if (e.status && e.status < 500) throw e; await wait(2500); return await api(body); }
+    for (let t = 0; ; t++) {
+      try { return await api(body); }
+      catch (e) {
+        if (e.wait && t < 8) { setStatus("The AI is busy. Waiting " + e.wait + " seconds…"); await wait(e.wait * 1000); continue; }
+        if ((e.status && e.status < 500) || t >= 1) throw e;
+        await wait(2500);
+      }
+    }
   }
 
   async function addPhotos(e) {
@@ -149,7 +156,7 @@ export default function Paper() {
       started = true;
       setLeft(s.left);
 
-      // Read the photos, 2 at a time, and keep them in page order.
+      // Read the pages one by one (the AI allows only so much text per minute), in page order.
       const read = new Array(pages.length);
       let next = 0, got = 0;
       async function reader() {
@@ -162,7 +169,7 @@ export default function Paper() {
         }
       }
       setStatus("Reading page 1 of " + pages.length + "…");
-      await Promise.all([reader(), reader()]);
+      await reader();
 
       // Join the pages into one list. A part that continues from the last page joins the question before it.
       const list = [];
@@ -294,7 +301,7 @@ export default function Paper() {
           <div className="actions">
             <button className="btn primary" onClick={run} disabled={busy}>{busy ? "Working…" : "Solve full paper"}</button>
           </div>
-          <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>The whole paper uses 1 of your daily doubts, however many pages.{left !== null && " " + left + " left today."} It can take 1 to 3 minutes.</p>
+          <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>The whole paper uses 1 of your daily doubts, however many pages.{left !== null && " " + left + " left today."} A long paper can take 3 to 5 minutes.</p>
           {error && <p className="note err" role="alert">{error}</p>}
         </section>
 
@@ -340,7 +347,7 @@ export default function Paper() {
               <ol>
                 <li><span className="num">1</span>Pick the subject and language</li>
                 <li><span className="num">2</span>Add a photo of each page of the paper</li>
-                <li><span className="num">3</span>Press the button and wait a minute or two</li>
+                <li><span className="num">3</span>Press the button and wait a few minutes</li>
               </ol>
             </div>
           )}
