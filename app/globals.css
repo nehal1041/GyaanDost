@@ -350,3 +350,12 @@ select.sel{border:2px solid #dfe3fb;border-radius:16px;background:#f9faff;box-sh
 .papercard{display:block;margin:14px 0 0;padding:12px 14px;border-radius:14px;background:#e6faf6;color:#0b0f4d;text-decoration:none;line-height:1.35}
 .papercard b{display:block;font-family:var(--display)}
 .papercard span{font-size:.92rem;color:#4b5188}
+
+/* Bigger logo and tagline so people recognise GyaanDost */
+.brand{gap:12px;align-items:center}
+.brand img{height:64px!important;width:auto!important}
+.wordmark{font-size:2.1rem;line-height:1}
+.wordmark::after{content:"Har Doubt Ka Dost";display:block;margin-top:5px;font-size:.82rem;font-weight:800;letter-spacing:.02em;color:var(--teal-d)}
+.login .hero .tag{font-size:1.6rem;margin-top:12px}
+@media(max-width:480px){.brand img{height:52px!important}.wordmark{font-size:1.6rem}.wordmark::after{font-size:.7rem}}
+@media print{.wordmark::after{display:none}}
