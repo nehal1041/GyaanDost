@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { FREE_LIMIT, getBoard, levelText, subjectsFor } from "../../lib/boards";
 import { loadAccount } from "../../lib/plan";
 
+export const maxDuration = 60;
+
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const TEXT_MODEL = process.env.TEXT_MODEL || "openai/gpt-oss-120b";
 const VISION_MODEL = process.env.VISION_MODEL || "qwen/qwen3.8-27b";
@@ -65,14 +67,30 @@ Explain step by step in simple words suited to Class ${cls}. Use plain text only
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 
+  const payload = JSON.stringify({ model: image ? VISION_MODEL : TEXT_MODEL, temperature: 0.2, max_tokens: image ? 700 : 2500, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] });
+  const started = Date.now();
+
   try {
-    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model: image ? VISION_MODEL : TEXT_MODEL, temperature: 0.2, max_tokens: image ? 900 : 2500, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] }),
-    });
-    const d = await r.json();
-    if (!r.ok) return fail("AI error: " + (d.error?.message || r.status));
+    // The free AI plan allows only so much per minute. If it says "wait a few seconds", wait here and try again.
+    let d = null, ok = false;
+    for (let t = 0; t < 4; t++) {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
+        body: payload,
+      });
+      d = await r.json().catch(() => ({}));
+      if (r.ok) { ok = true; break; }
+      if (r.status === 429) {
+        const m = /try again in ([\d.]+)\s*(ms|s)/i.exec((d.error && d.error.message) || "");
+        const secs = m ? (m[2].toLowerCase() === "ms" ? parseFloat(m[1]) / 1000 : parseFloat(m[1])) : 8;
+        const w = Math.min(Math.ceil(secs) + 1, 25);
+        if (Date.now() - started + w * 1000 < 48000) { await new Promise(res => setTimeout(res, w * 1000)); continue; }
+        return fail("The AI is busy right now. Please try again in a minute.");
+      }
+      break;
+    }
+    if (!ok) return fail("Could not get an answer right now. Please try again.");
     const answer = cleanAnswer(d.choices?.[0]?.message?.content || "");
     if (!answer) return fail("No answer received. Please try again.");
     return NextResponse.json({ answer, left: Math.max(0, limit - used) });
