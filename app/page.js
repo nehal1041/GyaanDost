@@ -327,6 +327,7 @@ export default function Home() {
           <div className="actions">
             <button className="btn primary" onClick={ask} disabled={loading}>{loading ? "Solving…" : "Solve my doubt"}</button>
           </div>
+          <a className="papercard" href="/many"><b>Many questions?</b><span>Type a list or add up to 5 photos. Get every answer, one below the other.</span></a>
           <a className="papercard" href="/paper"><b>Have a full exam paper?</b><span>Add photos of every page and get all the answers at once.</span></a>
 
           <div className="meter">
