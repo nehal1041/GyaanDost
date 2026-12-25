@@ -254,4 +254,150 @@ export default function Paper() {
     return items.map(q => {
       const h = q.section && q.section !== last ? "\n" + q.section + "\n" : "";
       last = q.section || last;
-      return h + "Q" + (q.no || "") + (q.marks ? " (" + q.marks + (q.marks === 1 ? " mark" : " marks") + ")" : "") +
+      return h + "Q" + (q.no || "") + (q.marks ? " (" + q.marks + (q.marks === 1 ? " mark" : " marks") + ")" : "") + ". " + q.text + "\nAnswer:\n" + (q.answer || "(not solved)");
+    }).join("\n\n");
+  }
+  async function copyAll() {
+    try { await navigator.clipboard.writeText(allText()); setStatus("Copied."); setTimeout(() => setStatus(""), 1500); }
+    catch { setError("Could not copy. Use Print / Save as PDF instead."); }
+  }
+
+  const brand = <a className="brand" href="/"><img src={logo.src} alt="" height={44} style={{ width: "auto", display: "block" }} /><span className="wordmark">Gyaan<i>Dost</i></span></a>;
+  if (!ready) return <div className="shell"><p className="sub" style={{ paddingTop: 24 }}>Loading…</p></div>;
+  if (!session) {
+    return (
+      <div className="shell">
+        <div className="topbar">{brand}</div>
+        <section className="hero bandhani"><div className="say"><h1>Solve a full paper</h1><p>Please sign in first.</p></div></section>
+        <a className="btn primary" href="/">Go to sign in</a>
+      </div>
+    );
+  }
+  const topbar = (
+    <div className="topbar noprint">
+      {brand}
+      <div className="who"><a className="linkbtn" href="/">Ask a doubt</a><a className="linkbtn" href="/study">Study</a></div>
+    </div>
+  );
+  if (!acc) return <div className="shell">{topbar}<p className="sub" style={{ paddingTop: 16 }}>Loading…</p></div>;
+  if (!acc.setup) return <div className="shell">{topbar}<SetupCard session={session} onDone={reload} /></div>;
+
+  const solved = items ? items.filter(q => q.answer).length : 0;
+  const failed = items ? items.filter(q => !q.answer && q.failed).length : 0;
+  let last = "";
+
+  return (
+    <div className="shell">
+      {topbar}
+      <section className="hero bandhani noprint">
+        <div className="say">
+          <h1>Solve a full exam paper</h1>
+          <p>Add photos of every page. Get all the answers at once.</p>
+          <span className="pill">{profileText(acc)}</span>
+        </div>
+      </section>
+
+      <div className="grid">
+        <section className="panel noprint">
+          <div className="group">
+            <span className="label" id="sb">Subject</span>
+            <div className="chips" role="group" aria-labelledby="sb">
+              {subjects.map((s, i) => <button key={s} className="chip" aria-pressed={subject === s} onClick={() => setSubject(s)} disabled={busy} style={{ "--c": SUBJECT_COLORS[i % SUBJECT_COLORS.length] }}>{s}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <span className="label" id="ln">Answer in</span>
+            <div className="seg" role="group" aria-labelledby="ln">
+              {LANGS.map(([l, t]) => <button key={l} aria-pressed={lang === l} onClick={() => setLang(l)} disabled={busy}>{t}</button>)}
+            </div>
+          </div>
+          <div className="group">
+            <span className="label">Pages of the paper ({pages.length} of {MAX_PAGES})</span>
+            {pages.length > 0 && (
+              <div className="pgrid">
+                {pages.map((p, i) => (
+                  <div className="pthumb" key={i}>
+                    <img src={p} alt={"Page " + (i + 1)} />
+                    <b>Page {i + 1}</b>
+                    {!busy && (
+                      <span>
+                        <button className="linkbtn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move earlier">◀</button>
+                        <button className="linkbtn" onClick={() => setPages(pages.filter((_, j) => j !== i))}>Remove</button>
+                        <button className="linkbtn" onClick={() => move(i, 1)} disabled={i === pages.length - 1} aria-label="Move later">▶</button>
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="btn" style={{ cursor: busy || pages.length >= MAX_PAGES ? "not-allowed" : "pointer", opacity: busy || pages.length >= MAX_PAGES ? 0.5 : 1 }}>
+              + Add photos or PDF
+              <input type="file" accept="image/*,application/pdf" multiple disabled={busy || pages.length >= MAX_PAGES} onChange={addPhotos} style={{ display: "none" }} />
+            </label>
+            {!busy && status && <p className="sub" style={{ margin: "8px 0 0", fontWeight: 600 }}>{status}</p>}
+            <p className="sub" style={{ margin: "8px 0 0", fontSize: ".92rem" }}>Add a clear, straight photo of each page in order, or one PDF of the paper (up to 8 pages). Pencil marks and handwritten answers are ignored.</p>
+          </div>
+          <div className="actions">
+            <button className="btn primary" onClick={run} disabled={busy}>{busy ? "Working…" : "Solve full paper"}</button>
+          </div>
+          <p className="sub" style={{ margin: "10px 0 0", fontSize: ".92rem" }}>The whole paper uses 1 of your daily doubts, however many pages.{left !== null && " " + left + " left today."} A long paper can take 5 to 8 minutes.</p>
+          {error && <p className="note err" role="alert">{error}</p>}
+        </section>
+
+        <div ref={outRef} style={{ scrollMarginTop: 12 }}>
+          {items ? (
+            <div className="panel">
+              <div className="noprint">
+                <h2 style={{ margin: "0 0 8px", fontFamily: "var(--display)", fontWeight: 800 }}>Answers: {subject}</h2>
+                {busy && <p className="working-line"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>{status}</p>}
+                {busy && <Tips />}
+                {!busy && <p className="sub" style={{ margin: "0 0 8px" }}>{solved} of {items.length} questions solved.</p>}
+                <div className="actions">
+                  <button className="btn" onClick={copyAll} disabled={busy || !solved}>Copy all</button>
+                  <button className="btn" onClick={() => window.print()} disabled={busy || !solved}>Print / Save as PDF</button>
+                  {!busy && failed > 0 && <button className="btn primary" onClick={retryFailed}>Try {failed} again</button>}
+                </div>
+                {!busy && notice && <p className="note err" style={{ margin: "10px 0" }}>{notice}</p>}
+                <p className="aiwarn" style={{ margin: "10px 0" }}>AI can sometimes be wrong, especially in long calculations and accounts. Please check important answers with your textbook or teacher.</p>
+              </div>
+              <h2 className="onlyprint" style={{ fontFamily: "var(--display)" }}>GyaanDost · Answers · {subject}</h2>
+              <div className="study-list">
+                {items.map((q, i) => {
+                  const head = q.section && q.section !== last ? q.section : null;
+                  if (q.section) last = q.section;
+                  return (
+                    <div key={i}>
+                      {head && <h3 className="sect">{head}</h3>}
+                      <div className="qcard">
+                        <p className="qtext"><span className="num">{q.no || "•"}</span><span style={{ whiteSpace: "pre-line" }}>{q.text}</span>{q.marks > 0 && <span className="marks">{q.marks} {q.marks === 1 ? "mark" : "marks"}</span>}</p>
+                        {q.answer ? <div className="model">{q.answer.split("\n").map((l, k) => <p key={k}>{l}</p>)}{q.marks >= 4 && <p style={{ fontSize: ".85rem", color: "#6b4a00" }}>Long calculation: please check the numbers carefully.</p>}</div>
+                          : q.failed ? <p className="note err" style={{ margin: "8px 0 0" }}>Could not solve this one. Press “Try again”, or ask it as a single doubt.</p>
+                          : <p className="sub" style={{ margin: "8px 0 0" }}>Waiting…</p>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : busy ? (
+            <>
+              <div className="panel working"><span className="bounce" aria-hidden="true"><i /><i /><i /></span>{status || "Working…"}</div>
+              <Tips />
+            </>
+          ) : (
+            <div className="empty noprint">
+              <img src={logo.src} alt="" height={56} style={{ width: "auto" }} />
+              <h2>Your answers will show up here</h2>
+              <ol>
+                <li><span className="num">1</span>Pick the subject and language</li>
+                <li><span className="num">2</span>Add a photo of each page of the paper</li>
+                <li><span className="num">3</span>Press the button and wait a few minutes</li>
+              </ol>
+            </div>
+          )}
+        </div>
+      </div>
+      <p className="footer noprint"><a href="/pricing">Pricing</a> · <a href="/refund">Refunds</a> · <a href="/contact">Contact</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+    </div>
+  );
+}
